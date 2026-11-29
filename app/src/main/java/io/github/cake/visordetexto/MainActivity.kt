@@ -9,51 +9,63 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import io.github.cake.visordetexto.core.DatosIntentEntrada
+import io.github.cake.visordetexto.core.Linea
 import io.github.cake.visordetexto.core.extraerUriDesdeIntent
-import io.github.cake.visordetexto.core.leerInicio
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
-import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Solicitud de apertura proveniente de un Intent externo (K-08 / RF-13). */
-private data class SolicitudExterna(
-    val id: Int,
-    val uri: Uri?,
-)
+private const val SUFIJO_TRUNCADA = "… [línea truncada]"
 
 class MainActivity : ComponentActivity() {
-    private var contadorSolicitudes = 0
-    private var solicitudExterna by mutableStateOf<SolicitudExterna?>(null)
+    private lateinit var visor: VisorViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        visor = ViewModelProvider(this)[VisorViewModel::class.java]
+        // Tras una rotación savedInstanceState != null: el ViewModel ya tiene el archivo abierto.
         if (savedInstanceState == null) {
             procesarIntentExterno(intent)
         }
@@ -61,11 +73,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             VisorDeTextoTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    VisorApp(
-                        solicitudExterna = solicitudExterna,
-                        onSolicitudConsumida = { solicitudExterna = null },
-                        modifier = Modifier.padding(innerPadding),
-                    )
+                    VisorApp(visor = visor, modifier = Modifier.padding(innerPadding))
                 }
             }
         }
@@ -77,6 +85,7 @@ class MainActivity : ComponentActivity() {
         procesarIntentExterno(intent)
     }
 
+    /** Apertura desde otras apps (K-08 / RF-13): extrae la URI y llama a abrirArchivo. */
     private fun procesarIntentExterno(intent: Intent?) {
         val accion = intent?.action
         if (accion != Intent.ACTION_VIEW && accion != Intent.ACTION_SEND) return
@@ -98,111 +107,192 @@ class MainActivity : ComponentActivity() {
             )
         )
         val uriResuelta = uriTexto?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        contadorSolicitudes += 1
-        solicitudExterna = SolicitudExterna(id = contadorSolicitudes, uri = uriResuelta)
+        visor.abrirArchivo(uriResuelta)
     }
 }
 
-/** Contiene el estado y la lógica de apertura (K-02 + K-08). Solo lee; nunca escribe el archivo. */
+/** Conecta el ViewModel con la pantalla y con el selector de documentos del sistema. */
 @Composable
-private fun VisorApp(
-    solicitudExterna: SolicitudExterna?,
-    onSolicitudConsumida: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val contexto = LocalContext.current
-    val alcance = rememberCoroutineScope()
-    var texto by rememberSaveable { mutableStateOf<String?>(null) }
-    var hayError by rememberSaveable { mutableStateOf(false) }
-    var ultimoIdProcesado by rememberSaveable { mutableIntStateOf(0) }
-
-    fun abrirUri(uri: Uri?) {
-        if (uri == null) {
-            hayError = true
-            texto = null
-            return
-        }
-        alcance.launch {
-            val resultado = try {
-                withContext(Dispatchers.IO) {
-                    val entrada = contexto.contentResolver.openInputStream(uri)
-                        ?: throw IOException("No se obtuvo el flujo de entrada")
-                    entrada.use { leerInicio(it) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-            if (resultado == null) {
-                hayError = true
-                texto = null
-            } else {
-                hayError = false
-                texto = resultado.texto
-            }
-        }
-    }
-
-    LaunchedEffect(solicitudExterna?.id) {
-        val solicitud = solicitudExterna ?: return@LaunchedEffect
-        if (solicitud.id != ultimoIdProcesado) {
-            ultimoIdProcesado = solicitud.id
-            abrirUri(solicitud.uri)
-            onSolicitudConsumida()
-        }
-    }
-
+private fun VisorApp(visor: VisorViewModel, modifier: Modifier = Modifier) {
+    val estado by visor.estado.collectAsState()
     val selector = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         // Si se cancela el selector, uri es null y no pasa nada.
         if (uri != null) {
-            abrirUri(uri)
+            visor.abrirArchivo(uri)
         }
     }
-
     PantallaVisor(
-        texto = texto,
-        hayError = hayError,
+        estado = estado,
         onAbrir = { selector.launch(arrayOf("*/*")) },
+        resolverSalto = visor::resolverSalto,
+        obtenerLinea = visor::obtenerLinea,
+        lineaEnCache = visor::lineaEnCache,
+        prepararSalto = visor::prepararSalto,
         modifier = modifier,
     )
 }
 
 @Composable
 fun PantallaVisor(
-    texto: String?,
-    hayError: Boolean,
+    estado: EstadoVisor,
     onAbrir: () -> Unit,
+    resolverSalto: (String) -> ResultadoSalto,
+    obtenerLinea: (Int, Long) -> Linea?,
+    lineaEnCache: (Int, Long) -> Linea?,
+    prepararSalto: (Int, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val mostrado = when {
-        hayError -> "No se pudo abrir el archivo"
-        texto == null -> ""
-        texto.isEmpty() -> "Archivo vacío"
-        else -> texto
+    var campo by rememberSaveable { mutableStateOf("") }
+    var mensaje by rememberSaveable { mutableStateOf<String?>(null) }
+    var sesionVista by rememberSaveable { mutableIntStateOf(0) }
+    val estadoLista = rememberLazyListState()
+    val desplazamientoTexto = rememberScrollState()
+    val alcance = rememberCoroutineScope()
+    var saltoEnCurso by remember { mutableStateOf<Job?>(null) }
+
+    // Al abrir un archivo distinto: volver al inicio y limpiar el mensaje. La comparación con
+    // sesionVista (guardada) evita volver al inicio al rotar la pantalla.
+    LaunchedEffect(estado.sesionId) {
+        if (estado.sesionId != sesionVista) {
+            sesionVista = estado.sesionId
+            mensaje = null
+            estadoLista.scrollToItem(0)
+            desplazamientoTexto.scrollTo(0)
+        }
     }
-    val desplazamiento = rememberScrollState()
-    LaunchedEffect(mostrado) { desplazamiento.scrollTo(0) }
+
+    val irALinea: () -> Unit = {
+        when (val r = resolverSalto(campo)) {
+            is ResultadoSalto.Desplazar -> {
+                mensaje = null
+                val idSesion = estado.sesionId
+                saltoEnCurso?.cancel()
+                saltoEnCurso = alcance.launch {
+                    // Primero se traen a la caché los bloques que rodean a la línea (máx. 3) y
+                    // recién después se desplaza: así las filas que quedan a la vista ya tienen su
+                    // texto real en el primer cuadro y la lista no cambia de alto bajo el destino.
+                    withContext(Dispatchers.IO) { prepararSalto(idSesion, r.indice + 1L) }
+                    estadoLista.scrollToItem(r.indice)
+                }
+            }
+            is ResultadoSalto.Mensaje -> mensaje = r.texto
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
         Button(onClick = onAbrir) { Text("Abrir archivo") }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = mostrado,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(desplazamiento),
-        )
+
+        if (estado.mostrandoLineas) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = campo,
+                    onValueChange = { nuevo -> campo = nuevo.filter { c -> c in '0'..'9' }.take(19) },
+                    label = { Text("Ir a línea") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { irALinea() }),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(onClick = irALinea) { Text("Ir") }
+            }
+            mensaje?.let { Text(text = it, modifier = Modifier.padding(top = 4.dp)) }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (estado.indexadoCompleto) {
+                Text("Total: ${formatearNumero(estado.totalLineas ?: estado.lineasConocidas)} líneas")
+            } else {
+                LinearProgressIndicator(
+                    progress = { estado.progreso },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Indexando… ${formatearNumero(estado.lineasConocidas)} líneas encontradas")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                estado.error -> Text("No se pudo abrir el archivo")
+                estado.cargando -> CircularProgressIndicator()
+                estado.sinLecturaPorVentanas -> {
+                    val texto = estado.textoInicio.orEmpty()
+                    if (texto.isEmpty()) {
+                        Text("Archivo vacío")
+                    } else {
+                        Column {
+                            Text("Este origen no admite lectura por ventanas: se muestran solo los primeros 8 KiB.")
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = texto,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(desplazamientoTexto),
+                            )
+                        }
+                    }
+                }
+                estado.vacio -> Text("Archivo vacío")
+                estado.mostrandoLineas -> {
+                    val cantidad = estado.lineasConocidas.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    LazyColumn(state = estadoLista, modifier = Modifier.fillMaxSize()) {
+                        items(count = cantidad) { indice ->
+                            FilaLinea(
+                                idSesion = estado.sesionId,
+                                numero = indice + 1L,
+                                obtenerLinea = obtenerLinea,
+                                lineaEnCache = lineaEnCache,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+/** Una fila: pide su línea a la caché (fuera del hilo principal); mientras llega, queda vacía. */
+@Composable
+private fun FilaLinea(
+    idSesion: Int,
+    numero: Long,
+    obtenerLinea: (Int, Long) -> Linea?,
+    lineaEnCache: (Int, Long) -> Linea?,
+) {
+    // Valor inicial: la línea si ya está en caché (consulta sin leer del archivo). Solo si no está
+    // se pide en segundo plano y la fila queda vacía mientras llega.
+    val linea by produceState<Linea?>(lineaEnCache(idSesion, numero), idSesion, numero) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { obtenerLinea(idSesion, numero) }
+        }
+    }
+    val actual = linea
+    val texto = when {
+        actual == null -> ""
+        actual.truncada -> actual.texto + SUFIJO_TRUNCADA
+        else -> actual.texto
+    }
+    // " " en vez de "": una fila vacía conserva la altura de una línea.
+    Text(text = texto.ifEmpty { " " }, modifier = Modifier.fillMaxWidth())
 }
 
 @Preview(showBackground = true)
 @Composable
 fun PantallaVisorPreview() {
     VisorDeTextoTheme {
-        PantallaVisor(texto = "Texto de ejemplo", hayError = false, onAbrir = {})
+        PantallaVisor(
+            estado = EstadoVisor(sesionId = 1, lineasConocidas = 3, indexadoCompleto = true, totalLineas = 3),
+            onAbrir = {},
+            resolverSalto = { ResultadoSalto.Mensaje("") },
+            obtenerLinea = { _, n -> Linea(n, "Línea de ejemplo $n", false) },
+            lineaEnCache = { _, n -> Linea(n, "Línea de ejemplo $n", false) },
+            prepararSalto = { _, _ -> },
+        )
     }
 }
