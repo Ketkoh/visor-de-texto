@@ -274,10 +274,8 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
                 cancelado = { !isActive },
                 progreso = { bytes -> publicarProgreso(id, indice, fuente.tamano, bytes) },
             )
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
-            if (isActive) fallar(id)
+            if (isActive) fallar(id) // si se canceló, el cierre es normal y no es un error
             return
         }
         if (!isActive || !indice.completo) return
@@ -316,7 +314,10 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun CoroutineScope.calcularInformacion(uri: Uri, id: Int, fuente: FuenteDescriptor) {
         val analisis: AnalisisMuestra? = aislar(null) {
-            analizarMuestra(leerMuestra(fuente, MAX_BYTES_DETECCION), porRespaldo = false)
+            val muestra = leerMuestra(fuente, MAX_BYTES_DETECCION)
+            // Truncada si lo realmente leído es menos que el archivo completo.
+            val muestraTruncada = muestra.size.toLong() < fuente.tamano
+            analizarMuestra(muestra, muestraTruncada = muestraTruncada, porRespaldo = false)
         }
         if (!isActive) return
         val meta = aislar(METADATOS_VACIOS) {
@@ -360,9 +361,14 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (!isActive) return
+        // Truncada si se leyó el byte adicional (hay más archivo después de los 8 KiB). Se calcula
+        // ANTES de descartarlo.
+        val muestraTruncada = crudo.size > MAX_BYTES_INICIO
         // Tope de 8 KiB: se descarta el byte adicional (si existe) antes de detectar y contar.
         val muestra = crudo.copyOf(minOf(crudo.size, MAX_BYTES_INICIO))
-        val analisis: AnalisisMuestra? = aislar(null) { analizarMuestra(muestra, porRespaldo = true) }
+        val analisis: AnalisisMuestra? = aislar(null) {
+            analizarMuestra(muestra, muestraTruncada = muestraTruncada, porRespaldo = true)
+        }
         val meta = aislar(METADATOS_VACIOS) { MetadatosArchivo.consultar(resolver, uri) }
         if (!isActive) return
         publicarInformacion(
@@ -404,9 +410,13 @@ private inline fun <T> aislar(siFalla: T, bloque: () -> T): T =
     }
 
 /** Detector de K-05 y conteo de saltos de K-15 sobre la misma muestra. */
-private fun analizarMuestra(muestra: ByteArray, porRespaldo: Boolean): AnalisisMuestra =
+private fun analizarMuestra(
+    muestra: ByteArray,
+    muestraTruncada: Boolean,
+    porRespaldo: Boolean,
+): AnalisisMuestra =
     AnalisisMuestra(
-        deteccion = detectar(muestra),
+        deteccion = detectar(muestra, muestraTruncada = muestraTruncada),
         saltos = contarSaltos(muestra),
         bytesAnalizados = muestra.size,
         porRespaldo = porRespaldo,
