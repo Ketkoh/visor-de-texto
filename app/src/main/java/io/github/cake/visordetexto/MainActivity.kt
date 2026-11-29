@@ -24,12 +24,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,9 +52,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import io.github.cake.visordetexto.core.Codificacion
 import io.github.cake.visordetexto.core.DatosIntentEntrada
 import io.github.cake.visordetexto.core.Linea
+import io.github.cake.visordetexto.core.TipoArchivo
 import io.github.cake.visordetexto.core.extraerUriDesdeIntent
+import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -147,10 +154,17 @@ fun PantallaVisor(
     var campo by rememberSaveable { mutableStateOf("") }
     var mensaje by rememberSaveable { mutableStateOf<String?>(null) }
     var sesionVista by rememberSaveable { mutableIntStateOf(0) }
+    // K-15: guardado con rememberSaveable para que el panel siga abierto al rotar la pantalla.
+    var mostrarInformacion by rememberSaveable { mutableStateOf(false) }
     val estadoLista = rememberLazyListState()
     val desplazamientoTexto = rememberScrollState()
     val alcance = rememberCoroutineScope()
     var saltoEnCurso by remember { mutableStateOf<Job?>(null) }
+
+    // Hay información que mostrar si se abrió (o se está abriendo) un archivo sin error.
+    val hayArchivo = estado.sesionId > 0 &&
+        !estado.error &&
+        !estado.cargando
 
     // Al abrir un archivo distinto: volver al inicio y limpiar el mensaje. La comparación con
     // sesionVista (guardada) evita volver al inicio al rotar la pantalla.
@@ -161,6 +175,12 @@ fun PantallaVisor(
             estadoLista.scrollToItem(0)
             desplazamientoTexto.scrollTo(0)
         }
+    }
+
+    // Si ya no hay archivo válido (p. ej. una apertura posterior falló), el panel no debe quedar
+    // pendiente para reaparecer con el siguiente archivo.
+    LaunchedEffect(hayArchivo) {
+        if (!hayArchivo) mostrarInformacion = false
     }
 
     val irALinea: () -> Unit = {
@@ -182,7 +202,14 @@ fun PantallaVisor(
     }
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        Button(onClick = onAbrir) { Text("Abrir archivo") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onAbrir) { Text("Abrir archivo") }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = { mostrarInformacion = true },
+                enabled = hayArchivo,
+            ) { Text("Información") }
+        }
 
         if (estado.mostrandoLineas) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -255,6 +282,96 @@ fun PantallaVisor(
             }
         }
     }
+
+    if (mostrarInformacion && hayArchivo) {
+        PanelInformacion(estado = estado, onCerrar = { mostrarInformacion = false })
+    }
+}
+
+/**
+ * Panel "Información" (K-15): los seis campos del encargo, en este orden. Lee [estado] en vivo,
+ * así que "Líneas" se actualiza mientras indexa; abrirlo no toca el índice ni la caché.
+ */
+@Composable
+private fun PanelInformacion(estado: EstadoVisor, onCerrar: () -> Unit) {
+    val info = estado.informacion
+    val calculando = "Calculando…"
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Información") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                CampoInformacion("Nombre", info?.let { it.nombre ?: "desconocido" } ?: calculando)
+                CampoInformacion("Tamaño", info?.let { textoTamano(it.tamano) } ?: calculando)
+                CampoInformacion("Tipo MIME (proveedor)", info?.let { it.mime ?: "no informado" } ?: calculando)
+                CampoInformacion("Tipo detectado", info?.let { textoDeteccion(it.analisis) } ?: calculando)
+                CampoInformacion("Saltos en la muestra analizada", info?.let { textoSaltos(it.analisis) } ?: calculando)
+                CampoInformacion("Líneas", textoLineas(estado))
+            }
+        },
+        confirmButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun CampoInformacion(etiqueta: String, valor: String) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Text(text = etiqueta, style = MaterialTheme.typography.labelLarge)
+        Text(text = valor, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Bytes exactos (solo dígitos, para compararlos con `stat -c %s`) y su forma legible. */
+private fun textoTamano(bytes: Long?): String =
+    if (bytes == null) "desconocido" else "$bytes bytes (${formatearTamano(bytes)})"
+
+private fun textoMuestra(a: AnalisisMuestra): String =
+    if (a.porRespaldo) {
+        "Muestra: primeros ${a.bytesAnalizados} bytes (origen en respaldo de K-02: máx. 8 KiB)"
+    } else {
+        "Muestra: primeros ${a.bytesAnalizados} bytes (máx. 64 KiB)"
+    }
+
+private fun textoDeteccion(analisis: AnalisisMuestra?): String {
+    if (analisis == null) return "no disponible (no se pudo leer la muestra)"
+    val d = analisis.deteccion
+    val codificacion = d.codificacion
+    return buildString {
+        append(d.tipo.name)
+        if (d.tipo == TipoArchivo.TEXTO && codificacion != null) {
+            append("\nCodificación: ").append(nombreCodificacion(codificacion))
+            append("\nConfianza: ").append(d.confianza.name)
+        }
+        append("\n").append(textoMuestra(analisis))
+    }
+}
+
+private fun nombreCodificacion(c: Codificacion): String = when (c) {
+    Codificacion.UTF8 -> "UTF-8 (UTF8)"
+    Codificacion.UTF8_CON_BOM -> "UTF-8 con BOM (UTF8_CON_BOM)"
+    Codificacion.UTF16LE -> "UTF-16 LE (UTF16LE)"
+    Codificacion.UTF16BE -> "UTF-16 BE (UTF16BE)"
+    Codificacion.WINDOWS_1252 -> "Windows-1252 (WINDOWS_1252)"
+}
+
+/**
+ * Conteo sobre bytes de la muestra (K-15). Limitación conocida y aceptada: en UTF-16 un CRLF
+ * (0D 00 0A 00) cuenta como un CR y un LF (RF-11 es otra tarjeta; no se corrige aquí).
+ */
+private fun textoSaltos(analisis: AnalisisMuestra?): String {
+    if (analisis == null) return "no disponible (no se pudo leer la muestra)"
+    val s = analisis.saltos
+    return "LF: ${s.lf}\nCRLF: ${s.crlf}\nCR: ${s.cr}\n${textoMuestra(analisis)}\n" +
+        "No representa necesariamente todos los saltos del archivo."
+}
+
+private fun textoLineas(e: EstadoVisor): String = when {
+    // DESVIACIÓN D1 (K-15, registrada para revisión posterior de la coordinadora): sin lectura por
+    // ventanas no hay índice, y el encargo solo define "N" y "al menos N (indexando…)". Se muestra
+    // este texto para no mostrar nunca "al menos 0 (indexando…)".
+    e.sinLecturaPorVentanas -> "no disponible (origen sin lectura por ventanas)"
+    e.indexadoCompleto -> formatearNumero(e.totalLineas ?: e.lineasConocidas)
+    else -> "al menos ${formatearNumero(e.lineasConocidas)} (indexando…)"
 }
 
 /** Una fila: pide su línea a la caché (fuera del hilo principal); mientras llega, queda vacía. */
