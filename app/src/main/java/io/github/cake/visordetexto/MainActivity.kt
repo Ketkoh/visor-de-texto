@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,17 +49,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
+import io.github.cake.visordetexto.core.AjustesLectura
 import io.github.cake.visordetexto.core.Codificacion
 import io.github.cake.visordetexto.core.DatosIntentEntrada
 import io.github.cake.visordetexto.core.Linea
+import io.github.cake.visordetexto.core.MAX_CARACTERES_BIONICA
 import io.github.cake.visordetexto.core.TipoArchivo
+import io.github.cake.visordetexto.core.coloresAltoContraste
 import io.github.cake.visordetexto.core.extraerUriDesdeIntent
 import io.github.cake.visordetexto.core.formatearTamano
+import io.github.cake.visordetexto.core.limiteBionica
+import io.github.cake.visordetexto.core.rangosNegrita
+import io.github.cake.visordetexto.ui.PanelAjustesLectura
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,10 +82,13 @@ private const val SUFIJO_TRUNCADA = "… [línea truncada]"
 
 class MainActivity : ComponentActivity() {
     private lateinit var visor: VisorViewModel
+    private lateinit var ajustesVm: AjustesViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         visor = ViewModelProvider(this)[VisorViewModel::class.java]
+        // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
+        ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
         // Tras una rotación savedInstanceState != null: el ViewModel ya tiene el archivo abierto.
         if (savedInstanceState == null) {
             procesarIntentExterno(intent)
@@ -80,7 +97,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             VisorDeTextoTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    VisorApp(visor = visor, modifier = Modifier.padding(innerPadding))
+                    VisorApp(visor = visor, ajustesVm = ajustesVm, modifier = Modifier.padding(innerPadding))
                 }
             }
         }
@@ -120,8 +137,9 @@ class MainActivity : ComponentActivity() {
 
 /** Conecta el ViewModel con la pantalla y con el selector de documentos del sistema. */
 @Composable
-private fun VisorApp(visor: VisorViewModel, modifier: Modifier = Modifier) {
+private fun VisorApp(visor: VisorViewModel, ajustesVm: AjustesViewModel, modifier: Modifier = Modifier) {
     val estado by visor.estado.collectAsState()
+    val ajustes by ajustesVm.ajustes.collectAsState()
     val selector = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -137,6 +155,8 @@ private fun VisorApp(visor: VisorViewModel, modifier: Modifier = Modifier) {
         obtenerLinea = visor::obtenerLinea,
         lineaEnCache = visor::lineaEnCache,
         prepararSalto = visor::prepararSalto,
+        ajustes = ajustes,
+        onAjustesCambio = ajustesVm::actualizar,
         modifier = modifier,
     )
 }
@@ -149,6 +169,8 @@ fun PantallaVisor(
     obtenerLinea: (Int, Long) -> Linea?,
     lineaEnCache: (Int, Long) -> Linea?,
     prepararSalto: (Int, Long) -> Unit,
+    ajustes: AjustesLectura = AjustesLectura(),
+    onAjustesCambio: ((AjustesLectura) -> AjustesLectura) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var campo by rememberSaveable { mutableStateOf("") }
@@ -156,6 +178,8 @@ fun PantallaVisor(
     var sesionVista by rememberSaveable { mutableIntStateOf(0) }
     // K-15: guardado con rememberSaveable para que el panel siga abierto al rotar la pantalla.
     var mostrarInformacion by rememberSaveable { mutableStateOf(false) }
+    // K-18: igual que el panel de K-15, guardado con rememberSaveable para que siga abierto al rotar.
+    var mostrarAjustes by rememberSaveable { mutableStateOf(false) }
     val estadoLista = rememberLazyListState()
     val desplazamientoTexto = rememberScrollState()
     val alcance = rememberCoroutineScope()
@@ -182,6 +206,16 @@ fun PantallaVisor(
     LaunchedEffect(hayArchivo) {
         if (!hayArchivo) mostrarInformacion = false
     }
+
+    // K-18: presentación del área de lectura. Alto contraste usa colores literales (core/Contraste.kt) según
+    // el tema del sistema; no cambia botones, campos ni diálogos. Ningún ajuste entra en las claves de
+    // produceState: cambiarlos no vuelve a leer el archivo.
+    val temaOscuro = isSystemInDarkTheme()
+    val colores = if (ajustes.altoContraste) coloresAltoContraste(temaOscuro) else null
+    val colorTexto = if (colores != null) Color(colores.texto) else Color.Unspecified
+    val fondoLectura = if (colores != null) Modifier.background(Color(colores.fondo)) else Modifier
+    val tamanoSp = ajustes.tamanoFuente.sp
+    val interlineadoSp = (ajustes.tamanoFuente * ajustes.interlineado).sp
 
     val irALinea: () -> Unit = {
         when (val r = resolverSalto(campo)) {
@@ -210,6 +244,9 @@ fun PantallaVisor(
                 enabled = hayArchivo,
             ) { Text("Información") }
         }
+        // K-18: fila propia para que los tres botones quepan en pantallas estrechas.
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(onClick = { mostrarAjustes = true }) { Text("Ajustes de lectura") }
 
         if (estado.mostrandoLineas) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -260,7 +297,11 @@ fun PantallaVisor(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
+                                    .then(fondoLectura)
                                     .verticalScroll(desplazamientoTexto),
+                                color = colorTexto,
+                                fontSize = tamanoSp,
+                                lineHeight = interlineadoSp,
                             )
                         }
                     }
@@ -268,13 +309,15 @@ fun PantallaVisor(
                 estado.vacio -> Text("Archivo vacío")
                 estado.mostrandoLineas -> {
                     val cantidad = estado.lineasConocidas.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    LazyColumn(state = estadoLista, modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(state = estadoLista, modifier = Modifier.fillMaxSize().then(fondoLectura)) {
                         items(count = cantidad) { indice ->
                             FilaLinea(
                                 idSesion = estado.sesionId,
                                 numero = indice + 1L,
                                 obtenerLinea = obtenerLinea,
                                 lineaEnCache = lineaEnCache,
+                                ajustes = ajustes,
+                                colorTexto = colorTexto,
                             )
                         }
                     }
@@ -285,6 +328,10 @@ fun PantallaVisor(
 
     if (mostrarInformacion && hayArchivo) {
         PanelInformacion(estado = estado, onCerrar = { mostrarInformacion = false })
+    }
+
+    if (mostrarAjustes) {
+        PanelAjustesLectura(ajustes = ajustes, onCambio = onAjustesCambio, onCerrar = { mostrarAjustes = false })
     }
 }
 
@@ -374,6 +421,30 @@ private fun textoLineas(e: EstadoVisor): String = when {
     else -> "al menos ${formatearNumero(e.lineasConocidas)} (indexando…)"
 }
 
+/** Negrita de la lectura biónica (K-18). */
+private val ESTILO_NEGRITA = SpanStyle(fontWeight = FontWeight.Bold)
+
+/**
+ * Texto de una fila (K-18). Sin biónica es el mismo texto de siempre (con el aviso de línea truncada).
+ * Con biónica agrega negrita a los rangos de [rangosNegrita] calculados solo sobre los primeros
+ * [MAX_CARACTERES_BIONICA] caracteres de la línea (límite con
+ * [limiteBionica], que no deja un par sustituto partido). El aviso de truncado nunca se resalta y el
+ * texto no se modifica: solo se agregan estilos.
+ */
+private fun textoDeFila(linea: Linea?, bionica: Boolean): AnnotatedString {
+    if (linea == null) return AnnotatedString(" ")
+    val base = linea.texto
+    val completo = if (linea.truncada) base + SUFIJO_TRUNCADA else base
+    // " " en vez de "": una fila vacía conserva la altura de una línea.
+    if (completo.isEmpty()) return AnnotatedString(" ")
+    if (!bionica) return AnnotatedString(completo)
+    val rangos = rangosNegrita(base.substring(0, limiteBionica(base, MAX_CARACTERES_BIONICA)))
+    return buildAnnotatedString {
+        append(completo)
+        for (r in rangos) addStyle(ESTILO_NEGRITA, r.first, r.last + 1)
+    }
+}
+
 /** Una fila: pide su línea a la caché (fuera del hilo principal); mientras llega, queda vacía. */
 @Composable
 private fun FilaLinea(
@@ -381,22 +452,29 @@ private fun FilaLinea(
     numero: Long,
     obtenerLinea: (Int, Long) -> Linea?,
     lineaEnCache: (Int, Long) -> Linea?,
+    ajustes: AjustesLectura,
+    colorTexto: Color,
 ) {
     // Valor inicial: la línea si ya está en caché (consulta sin leer del archivo). Solo si no está
     // se pide en segundo plano y la fila queda vacía mientras llega.
+    // K-18: las claves son solo (idSesion, numero); los ajustes NO van aquí para que cambiar la
+    // presentación no vuelva a pedir la línea al archivo.
     val linea by produceState<Linea?>(lineaEnCache(idSesion, numero), idSesion, numero) {
         if (value == null) {
             value = withContext(Dispatchers.IO) { obtenerLinea(idSesion, numero) }
         }
     }
     val actual = linea
-    val texto = when {
-        actual == null -> ""
-        actual.truncada -> actual.texto + SUFIJO_TRUNCADA
-        else -> actual.texto
-    }
-    // " " en vez de "": una fila vacía conserva la altura de una línea.
-    Text(text = texto.ifEmpty { " " }, modifier = Modifier.fillMaxWidth())
+    // K-18: la biónica se calcula aquí, dentro de la fila, y LazyColumn solo compone las visibles; no
+    // se precalcula para el resto ni se guarda en la caché. Se rehace solo si cambia la línea o el modo.
+    val texto = remember(actual, ajustes.lecturaBionica) { textoDeFila(actual, ajustes.lecturaBionica) }
+    Text(
+        text = texto,
+        modifier = Modifier.fillMaxWidth(),
+        color = colorTexto,
+        fontSize = ajustes.tamanoFuente.sp,
+        lineHeight = (ajustes.tamanoFuente * ajustes.interlineado).sp,
+    )
 }
 
 @Preview(showBackground = true)
