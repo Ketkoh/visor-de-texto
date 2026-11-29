@@ -32,7 +32,7 @@ enum class Confianza {
 }
 
 /**
- * Resultado de analizar los primeros bytes de una fuente (K-05, RF-16).
+ * Resultado de analizar los primeros bytes de una fuente (K-05 / K-05b, RF-16).
  *
  * @property tipo tipo de contenido identificado.
  * @property codificacion codificación aplicable si [tipo] es [TipoArchivo.TEXTO]; `null` en otro caso.
@@ -55,8 +55,12 @@ private val FIRMA_GZIP = byteArrayOf(0x1F, 0x8B.toByte())
 /**
  * Analiza [muestra] (hasta los primeros 64 KiB de un archivo) y determina su tipo y codificación
  * de forma determinista sin depender de la extensión del archivo ni de APIs de Android.
+ *
+ * @param muestra bytes iniciales del archivo.
+ * @param muestraTruncada `true` si la muestra es solo el inicio de un archivo más grande
+ * (permite tolerar una secuencia UTF-8 incompleta justo al final); `false` si es el archivo completo.
  */
-fun detectar(muestra: ByteArray): ResultadoDeteccion {
+fun detectar(muestra: ByteArray, muestraTruncada: Boolean = false): ResultadoDeteccion {
     // R1. Muestra vacía -> VACIO
     if (muestra.isEmpty()) {
         return ResultadoDeteccion(
@@ -152,14 +156,19 @@ fun detectar(muestra: ByteArray): ResultadoDeteccion {
         )
     }
 
-    // R7. Validación estricta de UTF-8 (tolerando secuencia incompleta solo al final)
-    val estadoUtf8 = validarUtf8(muestra)
+    // R7. Validación estricta de UTF-8 (tolerando secuencia incompleta al final solo si muestraTruncada == true)
+    val estadoUtf8 = validarUtf8(muestra, muestraTruncada)
     if (estadoUtf8.valido) {
+        val confianzaUtf8 = if (estadoUtf8.soloAscii || estadoUtf8.tieneMultibyteCompleto) {
+            Confianza.ALTA
+        } else {
+            Confianza.MEDIA
+        }
         return ResultadoDeteccion(
             tipo = TipoArchivo.TEXTO,
             codificacion = Codificacion.UTF8,
             soloAscii = estadoUtf8.soloAscii,
-            confianza = Confianza.ALTA,
+            confianza = confianzaUtf8,
         )
     }
 
@@ -205,11 +214,9 @@ private fun detectarUtf16SinBom(muestra: ByteArray): Codificacion? {
         }
     }
 
-    // UTF16LE: >= 80 % en posiciones impares son 0x00 y <= 5 % en pares son 0x00
     val esLe = (imparesCero * 100 >= imparesTotal * 80) && (paresCero * 100 <= paresTotal * 5)
     if (esLe) return Codificacion.UTF16LE
 
-    // UTF16BE: >= 80 % en posiciones pares son 0x00 y <= 5 % en impares son 0x00
     val esBe = (paresCero * 100 >= paresTotal * 80) && (imparesCero * 100 <= imparesTotal * 5)
     if (esBe) return Codificacion.UTF16BE
 
@@ -221,12 +228,17 @@ private fun esByteControlProhibido(v: Int): Boolean {
     return v < 0x20 || v == 0x7F
 }
 
-private data class EstadoUtf8(val valido: Boolean, val soloAscii: Boolean)
+private data class EstadoUtf8(
+    val valido: Boolean,
+    val soloAscii: Boolean,
+    val tieneMultibyteCompleto: Boolean,
+)
 
-private fun validarUtf8(muestra: ByteArray): EstadoUtf8 {
+private fun validarUtf8(muestra: ByteArray, muestraTruncada: Boolean): EstadoUtf8 {
     var i = 0
     val n = muestra.size
     var soloAscii = true
+    var tieneMultibyteCompleto = false
 
     while (i < n) {
         val b0 = muestra[i].toInt() and 0xFF
@@ -252,26 +264,32 @@ private fun validarUtf8(muestra: ByteArray): EstadoUtf8 {
                 longitud = 4
                 minCodigo = 0x10000
             }
-            else -> return EstadoUtf8(valido = false, soloAscii = false) // Byte de continuación suelto, sobrelarga C0/C1 o > F4
+            else -> return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
         }
 
-        // Si la secuencia queda cortada justo al final de la muestra, validar los bytes presentes y tolerar el corte
+        // Secuencia incompleta al final de la muestra: solo se tolera si muestraTruncada == true
         if (i + longitud > n) {
+            if (!muestraTruncada) {
+                return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
+            }
             for (j in (i + 1) until n) {
                 val bx = muestra[j].toInt() and 0xFF
                 if ((bx and 0xC0) != 0x80) {
-                    return EstadoUtf8(valido = false, soloAscii = false)
+                    return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
                 }
             }
-            // Verificar prefijo válido para 3 y 4 bytes antes de que lleguen todos los bytes
             if (longitud >= 3 && i + 1 < n) {
                 val b1 = muestra[i + 1].toInt() and 0xFF
-                if (b0 == 0xE0 && b1 < 0xA0) return EstadoUtf8(valido = false, soloAscii = false) // Sobrelarga
-                if (b0 == 0xED && b1 >= 0xA0) return EstadoUtf8(valido = false, soloAscii = false) // Sustituto UTF-16
-                if (b0 == 0xF0 && b1 < 0x90) return EstadoUtf8(valido = false, soloAscii = false) // Sobrelarga
-                if (b0 == 0xF4 && b1 >= 0x90) return EstadoUtf8(valido = false, soloAscii = false) // > U+10FFFF
+                if (b0 == 0xE0 && b1 < 0xA0) return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
+                if (b0 == 0xED && b1 >= 0xA0) return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
+                if (b0 == 0xF0 && b1 < 0x90) return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
+                if (b0 == 0xF4 && b1 >= 0x90) return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
             }
-            return EstadoUtf8(valido = true, soloAscii = false)
+            return EstadoUtf8(
+                valido = true,
+                soloAscii = false,
+                tieneMultibyteCompleto = tieneMultibyteCompleto,
+            )
         }
 
         var puntoCodigo = when (longitud) {
@@ -283,21 +301,22 @@ private fun validarUtf8(muestra: ByteArray): EstadoUtf8 {
         for (k in 1 until longitud) {
             val bk = muestra[i + k].toInt() and 0xFF
             if ((bk and 0xC0) != 0x80) {
-                return EstadoUtf8(valido = false, soloAscii = false)
+                return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
             }
             puntoCodigo = (puntoCodigo shl 6) or (bk and 0x3F)
         }
 
-        // Rechazar sobrelargas, sustitutos (U+D800..U+DFFF) y puntos > U+10FFFF
         if (puntoCodigo < minCodigo || puntoCodigo in 0xD800..0xDFFF || puntoCodigo > 0x10FFFF) {
-            return EstadoUtf8(valido = false, soloAscii = false)
+            return EstadoUtf8(valido = false, soloAscii = false, tieneMultibyteCompleto = false)
         }
 
+        tieneMultibyteCompleto = true
         i += longitud
     }
 
-    return EstadoUtf8(valido = true, soloAscii = soloAscii)
+    return EstadoUtf8(
+        valido = true,
+        soloAscii = soloAscii,
+        tieneMultibyteCompleto = tieneMultibyteCompleto,
+    )
 }
-
-
-
