@@ -4,12 +4,21 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import io.github.cake.visordetexto.android.FuenteDescriptor
+import io.github.cake.visordetexto.android.MetadatosArchivo
 import io.github.cake.visordetexto.android.OrigenSinLecturaPorVentanasException
 import io.github.cake.visordetexto.core.CacheLineas
+import io.github.cake.visordetexto.core.ConteoSaltos
+import io.github.cake.visordetexto.core.FuenteBytes
 import io.github.cake.visordetexto.core.IndiceLineas
 import io.github.cake.visordetexto.core.LectorDeLineas
 import io.github.cake.visordetexto.core.Linea
+import io.github.cake.visordetexto.core.MAX_BYTES_DETECCION
+import io.github.cake.visordetexto.core.MAX_BYTES_INICIO
+import io.github.cake.visordetexto.core.ResultadoDeteccion
+import io.github.cake.visordetexto.core.contarSaltos
+import io.github.cake.visordetexto.core.detectar
 import io.github.cake.visordetexto.core.leerInicio
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +30,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+
+/**
+ * Análisis de la muestra inicial del archivo (K-15, usando el detector de K-05).
+ *
+ * @property bytesAnalizados tamaño real de la muestra (hasta 64 KiB, o hasta 8 KiB con respaldo).
+ * @property porRespaldo true si el origen usa el respaldo de K-02 y la muestra es de 8 KiB.
+ */
+data class AnalisisMuestra(
+    val deteccion: ResultadoDeteccion,
+    val saltos: ConteoSaltos,
+    val bytesAnalizados: Int,
+    val porRespaldo: Boolean,
+)
+
+/**
+ * Datos del panel "Información" (K-15). Las líneas no están aquí: se leen en vivo de [EstadoVisor]
+ * (lineasConocidas / indexadoCompleto / totalLineas) para que crezcan mientras indexa.
+ *
+ * @property nombre null = el proveedor no lo informa ("desconocido").
+ * @property tamano bytes exactos; null = el origen no lo informa ("desconocido").
+ * @property mime null = el proveedor no lo informa ("no informado").
+ * @property analisis null = no se pudo leer la muestra.
+ */
+data class InformacionArchivo(
+    val nombre: String?,
+    val tamano: Long?,
+    val mime: String?,
+    val analisis: AnalisisMuestra?,
+)
 
 /** Estado observable del visor (K-04b). Cada archivo abierto tiene su propio [sesionId]. */
 data class EstadoVisor(
@@ -38,6 +78,8 @@ data class EstadoVisor(
     /** El origen no admite lectura por ventanas: solo se muestra [textoInicio]. */
     val sinLecturaPorVentanas: Boolean = false,
     val textoInicio: String? = null,
+    /** K-15: null mientras se calcula (y en cada archivo nuevo hasta que termine su cálculo). */
+    val informacion: InformacionArchivo? = null,
 ) {
     /** true si corresponde mostrar la lista de líneas y el campo "Ir a línea". */
     val mostrandoLineas: Boolean
@@ -61,6 +103,14 @@ sealed interface ResultadoSalto {
  * - abrirArchivo cancela el índice anterior y cierra su descriptor DESPUÉS de que la construcción
  *   se detenga (nunca se cierra el descriptor bajo un índice que sigue leyendo).
  * - onCleared hace lo mismo con el archivo vigente.
+ * - K-15: la información se calcula en una corrutina HIJA del trabajo de apertura. Por eso se
+ *   cancela con él al reemplazar el archivo, y el descriptor no se cierra hasta que termina
+ *   (un Job no se completa mientras tenga hijos activos). Solo publica si la sesión sigue vigente.
+ * - K-15, aislamiento de errores: una excepción no capturada en un hijo cancela a su padre (el
+ *   trabajo de apertura y su indexación). Por eso cada paso del cálculo (muestra/detección/saltos,
+ *   metadatos) va dentro de [aislar]: una excepción normal se convierte en "dato no disponible";
+ *   CancellationException siempre se propaga. Los Error de la JVM (p. ej. OutOfMemoryError) no se
+ *   capturan a propósito.
  */
 class VisorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -189,6 +239,8 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: OrigenSinLecturaPorVentanasException) {
             mostrarRespaldo(uri, id)
             return
+        } catch (e: CancellationException) {
+            throw e // una cancelación no es un error de apertura
         } catch (e: Exception) {
             fallar(id)
             return
@@ -210,13 +262,22 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         }
         _estado.update { if (it.sesionId == id) it.copy(cargando = false) else it }
 
+        // K-15: la información corre en paralelo (otra tarea de Dispatchers.IO). Es hija de este
+        // trabajo: se cancela con él y no deja cerrar el descriptor hasta que termina. Usa lecturas
+        // posicionales de FuenteDescriptor (sin cursor compartido) y no toca el índice ni la caché.
+        // calcularInformacion no deja escapar excepciones normales (ver aislar): no puede cancelar
+        // este trabajo ni la indexación que sigue.
+        launch { calcularInformacion(uri, id, fuente) }
+
         try {
             indice.construir(
                 cancelado = { !isActive },
                 progreso = { bytes -> publicarProgreso(id, indice, fuente.tamano, bytes) },
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (isActive) fallar(id) // si se canceló, el cierre es normal y no es un error
+            if (isActive) fallar(id)
             return
         }
         if (!isActive || !indice.completo) return
@@ -244,17 +305,52 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Respaldo de K-02: los primeros 8 KiB con leerInicio y un aviso en la interfaz. */
-    private fun mostrarRespaldo(uri: Uri, id: Int) {
-        val texto: String? = try {
-            getApplication<Application>().contentResolver.openInputStream(uri)?.use { leerInicio(it).texto }
+    /**
+     * K-15, origen con lectura por ventanas: analiza hasta los primeros 64 KiB y consulta los
+     * metadatos al proveedor. El tamaño exacto es el del descriptor ya abierto (no se abre otro).
+     *
+     * Aislamiento: si falla la lectura/detección, "analisis" queda null ("no disponible"); si falla
+     * la consulta de metadatos, quedan en null ("desconocido" / "no informado"). En ambos casos se
+     * publica igual y la indexación no se entera. CancellationException se propaga.
+     * Si la sesión cambió mientras tanto, [publicarInformacion] descarta el resultado.
+     */
+    private fun CoroutineScope.calcularInformacion(uri: Uri, id: Int, fuente: FuenteDescriptor) {
+        val analisis: AnalisisMuestra? = aislar(null) {
+            analizarMuestra(leerMuestra(fuente, MAX_BYTES_DETECCION), porRespaldo = false)
+        }
+        if (!isActive) return
+        val meta = aislar(METADATOS_VACIOS) {
+            MetadatosArchivo.consultar(getApplication<Application>().contentResolver, uri)
+        }
+        if (!isActive) return
+        publicarInformacion(id, InformacionArchivo(meta.nombre, fuente.tamano, meta.mime, analisis))
+    }
+
+    /**
+     * Respaldo de K-02: los primeros 8 KiB con leerInicio y un aviso en la interfaz.
+     *
+     * K-15 necesita los bytes crudos para el detector (leerInicio solo devuelve texto ya
+     * decodificado). Por eso se leen aquí una sola vez MAX_BYTES_INICIO + 1 bytes (lo mismo que
+     * lee leerInicio por dentro) y se le pasan a leerInicio: el texto mostrado es idéntico.
+     * El byte adicional (el nº 8193) solo sirve para que leerInicio decida "truncado"; el detector
+     * y el conteo de saltos reciben como máximo los primeros MAX_BYTES_INICIO (8 KiB).
+     * El texto se publica ANTES de consultar los metadatos, para no retrasarlo.
+     * Los pasos de información están aislados (ver [aislar]) igual que en [calcularInformacion].
+     */
+    private fun CoroutineScope.mostrarRespaldo(uri: Uri, id: Int) {
+        val resolver = getApplication<Application>().contentResolver
+        val crudo: ByteArray? = try {
+            resolver.openInputStream(uri)?.use { leerBytes(it, MAX_BYTES_INICIO + 1) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
-        if (texto == null) {
+        if (crudo == null) {
             fallar(id)
             return
         }
+        val texto = leerInicio(ByteArrayInputStream(crudo)).texto
         _estado.update {
             if (it.sesionId == id) {
                 it.copy(cargando = false, sinLecturaPorVentanas = true, textoInicio = texto)
@@ -262,11 +358,88 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
                 it
             }
         }
+
+        if (!isActive) return
+        // Tope de 8 KiB: se descarta el byte adicional (si existe) antes de detectar y contar.
+        val muestra = crudo.copyOf(minOf(crudo.size, MAX_BYTES_INICIO))
+        val analisis: AnalisisMuestra? = aislar(null) { analizarMuestra(muestra, porRespaldo = true) }
+        val meta = aislar(METADATOS_VACIOS) { MetadatosArchivo.consultar(resolver, uri) }
+        if (!isActive) return
+        publicarInformacion(
+            id,
+            InformacionArchivo(
+                nombre = meta.nombre,
+                tamano = meta.tamanoProveedor, // sin descriptor no hay tamaño propio: el del proveedor, si lo informa
+                mime = meta.mime,
+                analisis = analisis,
+            ),
+        )
+    }
+
+    /** Publica [info] solo si [id] sigue siendo la sesión vigente (nunca la de un archivo anterior). */
+    private fun publicarInformacion(id: Int, info: InformacionArchivo) {
+        _estado.update { if (it.sesionId == id) it.copy(informacion = info) else it }
     }
 
     private fun fallar(id: Int) {
         _estado.update { if (it.sesionId == id) it.copy(cargando = false, error = true) else it }
     }
+}
+
+/** Metadatos "sin datos": lo que se publica si la consulta al proveedor falla. */
+private val METADATOS_VACIOS = MetadatosArchivo(nombre = null, tamanoProveedor = null, mime = null)
+
+/**
+ * Ejecuta [bloque] y devuelve [siFalla] si lanza una excepción normal. CancellationException se
+ * vuelve a lanzar: `catch (e: Exception)` la capturaría también (es una IllegalStateException) y
+ * ocultaría la cancelación de la corrutina. Sirve para que un fallo de K-15 no cancele al padre.
+ */
+private inline fun <T> aislar(siFalla: T, bloque: () -> T): T =
+    try {
+        bloque()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        siFalla
+    }
+
+/** Detector de K-05 y conteo de saltos de K-15 sobre la misma muestra. */
+private fun analizarMuestra(muestra: ByteArray, porRespaldo: Boolean): AnalisisMuestra =
+    AnalisisMuestra(
+        deteccion = detectar(muestra),
+        saltos = contarSaltos(muestra),
+        bytesAnalizados = muestra.size,
+        porRespaldo = porRespaldo,
+    )
+
+/**
+ * Lee hasta [maximo] bytes desde el inicio de [fuente] (menos si el archivo es más corto).
+ * FuenteBytes.leer puede devolver menos de lo pedido, así que se repite hasta completar o llegar al final.
+ */
+private fun leerMuestra(fuente: FuenteBytes, maximo: Int): ByteArray {
+    val objetivo = minOf(maximo.toLong(), fuente.tamano).toInt()
+    val muestra = ByteArray(objetivo)
+    val temporal = ByteArray(objetivo)
+    var total = 0
+    while (total < objetivo) {
+        val n = fuente.leer(total.toLong(), temporal, objetivo - total)
+        if (n <= 0) break
+        System.arraycopy(temporal, 0, muestra, total, n)
+        total += n
+    }
+    return if (total == objetivo) muestra else muestra.copyOf(total)
+}
+
+/** Lee hasta [maximo] bytes de [entrada] (menos si el flujo termina antes). No la cierra. */
+private fun leerBytes(entrada: InputStream, maximo: Int): ByteArray {
+    val buffer = ByteArray(maximo)
+    var total = 0
+    while (total < maximo) {
+        val n = entrada.read(buffer, total, maximo - total)
+        if (n < 0) break
+        total += n
+    }
+    return if (total == maximo) buffer else buffer.copyOf(total)
 }
 
 /** Separador de miles al estilo español: 10000000 -> "10.000.000". */
