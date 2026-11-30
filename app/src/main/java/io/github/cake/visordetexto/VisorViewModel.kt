@@ -8,6 +8,8 @@ import io.github.cake.visordetexto.android.MetadatosArchivo
 import io.github.cake.visordetexto.android.OrigenSinLecturaPorVentanasException
 import io.github.cake.visordetexto.core.CacheLineas
 import io.github.cake.visordetexto.core.ConteoSaltos
+import io.github.cake.visordetexto.core.ControladorBusqueda
+import io.github.cake.visordetexto.core.EstadoBusqueda
 import io.github.cake.visordetexto.core.FuenteBytes
 import io.github.cake.visordetexto.core.IndiceLineas
 import io.github.cake.visordetexto.core.LectorDeLineas
@@ -32,6 +34,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.nio.charset.Charset
 
 /**
  * Análisis de la muestra inicial del archivo (K-15, usando el detector de K-05).
@@ -133,6 +136,27 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
     private val _estado = MutableStateFlow(EstadoVisor())
     val estado: StateFlow<EstadoVisor> = _estado.asStateFlow()
 
+    // K-17b: búsqueda literal en el archivo abierto. Reutiliza el [alcance] de este ViewModel (no hay
+    // viewModelScope aquí) y lee [sesion] al momento de buscar: la fuente y el índice son siempre los
+    // de la sesión vigente, o null si no hay archivo. La interfaz no recibe la sesión ni el descriptor.
+    private val controladorBusqueda = ControladorBusqueda(
+        alcance = alcance,
+        fuente = { sesion?.fuente },
+        indice = { sesion?.indice },
+    )
+
+    /** Estado de la búsqueda (K-17b). Vuelve a Inactiva al abrir o reemplazar un archivo. */
+    val estadoBusqueda: StateFlow<EstadoBusqueda> = controladorBusqueda.estado
+
+    fun buscarTexto(consulta: String, charset: Charset, ignorarMayusculasAscii: Boolean) =
+        controladorBusqueda.buscar(consulta, charset, ignorarMayusculasAscii)
+
+    fun siguienteCoincidencia() = controladorBusqueda.siguiente()
+
+    fun cancelarBusqueda() = controladorBusqueda.cancelar()
+
+    fun reiniciarBusqueda() = controladorBusqueda.reiniciar()
+
     /** Abre [uri] reemplazando el archivo anterior. Una URI nula se informa como error. */
     fun abrirArchivo(uri: Uri?) {
         val (previo, previa) = synchronized(cerrojo) {
@@ -140,6 +164,11 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
             val id = generacion
             val anterior = Pair(trabajoActual, sesion)
             sesion = null
+            // K-17b: se cancela y se descarta la búsqueda del archivo anterior ANTES de construir el
+            // nuevo índice (también si [uri] es nula). Va después de "sesion = null": una búsqueda
+            // lanzada en esta ventana ve la fuente en null o es descartada por la generación del
+            // controlador, así que ningún resultado tardío del archivo anterior llega a publicarse.
+            controladorBusqueda.reiniciar()
             if (uri == null) {
                 trabajoActual = null
                 _estado.value = EstadoVisor(sesionId = id, error = true)
