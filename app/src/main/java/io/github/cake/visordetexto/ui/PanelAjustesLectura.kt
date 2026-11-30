@@ -1,28 +1,44 @@
 package io.github.cake.visordetexto.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import io.github.cake.visordetexto.R
 import io.github.cake.visordetexto.core.AjustesLectura
+import io.github.cake.visordetexto.ui.theme.ModoTema
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -40,15 +56,25 @@ private val PASOS_INTERLINEADO =
  * PantallaVisor va en rememberSaveable para que siga abierto al rotar.
  *
  * El panel conserva su propia presentación: los ajustes solo afectan al área de lectura.
+ *
+ * K-35: agrega la fila "Tema" (Sistema / Claro / Oscuro, excluyentes). Tampoco guarda estado: muestra
+ * [modoTema] y pide el cambio con [onModoTema]; quien lo llama lo aplica al instante y lo persiste.
+ * El tema es del aspecto de la app, no un ajuste de lectura: no pasa por [AjustesLectura].
  */
 @Composable
 fun PanelAjustesLectura(
     ajustes: AjustesLectura,
     onCambio: ((AjustesLectura) -> AjustesLectura) -> Unit,
     onCerrar: () -> Unit,
+    modoTema: ModoTema = ModoTema.SISTEMA,
+    onModoTema: (ModoTema) -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onCerrar,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
         title = { Text("Ajustes de lectura") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -78,9 +104,19 @@ fun PanelAjustesLectura(
                     activo = ajustes.lecturaBionica,
                     onCambio = { activa -> onCambio { it.copy(lecturaBionica = activa) } },
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outline),
+                )
+                ControlTema(modoTema = modoTema, onModoTema = onModoTema)
             }
         },
-        confirmButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } },
+        confirmButton = {
+            TextButton(onClick = onCerrar, shape = RoundedCornerShape(4.dp)) { Text("Cerrar") }
+        },
     )
 }
 
@@ -116,6 +152,10 @@ private fun ControlDeslizante(
             },
             valueRange = rango,
             steps = posicionesIntermedias,
+            colors = SliderDefaults.colors(
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                inactiveTickColor = MaterialTheme.colorScheme.surface,
+            ),
         )
     }
 }
@@ -131,7 +171,52 @@ private fun ControlInterruptor(etiqueta: String, activo: Boolean, onCambio: (Boo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = etiqueta, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-        Switch(checked = activo, onCheckedChange = null)
+        Switch(
+            checked = activo,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedBorderColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = Color.Transparent,
+                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        )
+    }
+}
+
+/**
+ * Fila "Tema": tres opciones excluyentes con RadioButton. Cada opción es una fila táctil completa
+ * (selectable, role RadioButton) dentro de un grupo; el RadioButton solo muestra el estado, así
+ * TalkBack lee un único elemento por opción ("Oscuro, seleccionado, botón de opción").
+ */
+@Composable
+private fun ControlTema(modoTema: ModoTema, onModoTema: (ModoTema) -> Unit) {
+    Text(
+        text = stringResource(R.string.tema_titulo),
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+        OpcionTema(stringResource(R.string.tema_sistema), modoTema == ModoTema.SISTEMA) { onModoTema(ModoTema.SISTEMA) }
+        OpcionTema(stringResource(R.string.tema_claro), modoTema == ModoTema.CLARO) { onModoTema(ModoTema.CLARO) }
+        OpcionTema(stringResource(R.string.tema_oscuro), modoTema == ModoTema.OSCURO) { onModoTema(ModoTema.OSCURO) }
+    }
+}
+
+@Composable
+private fun OpcionTema(etiqueta: String, seleccionada: Boolean, onSeleccionar: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = seleccionada, onClick = onSeleccionar, role = Role.RadioButton),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = seleccionada, onClick = null)
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(text = etiqueta, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

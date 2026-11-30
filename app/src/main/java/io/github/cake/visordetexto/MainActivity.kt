@@ -5,38 +5,53 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,17 +64,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
+import io.github.cake.visordetexto.android.PreferenciaTema
 import io.github.cake.visordetexto.core.AjustesLectura
 import io.github.cake.visordetexto.core.Codificacion
 import io.github.cake.visordetexto.core.DatosIntentEntrada
@@ -71,8 +102,11 @@ import io.github.cake.visordetexto.core.extraerUriDesdeIntent
 import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.limiteBionica
 import io.github.cake.visordetexto.core.rangosNegrita
+import io.github.cake.visordetexto.ui.LogoGafas
 import io.github.cake.visordetexto.ui.PanelAjustesLectura
+import io.github.cake.visordetexto.ui.theme.ModoTema
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
+import io.github.cake.visordetexto.ui.theme.esTemaOscuro
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -80,24 +114,63 @@ import kotlinx.coroutines.withContext
 
 private const val SUFIJO_TRUNCADA = "… [línea truncada]"
 
+/** K-35: esquinas de botones; ninguna esquina de la app supera 8 dp. */
+private val FormaControl = RoundedCornerShape(4.dp)
+
+/** K-35: altura de la barra superior. */
+private val ALTO_BARRA_SUPERIOR = 56.dp
+
 class MainActivity : ComponentActivity() {
     private lateinit var visor: VisorViewModel
     private lateinit var ajustesVm: AjustesViewModel
+    private lateinit var preferenciaTema: PreferenciaTema
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         visor = ViewModelProvider(this)[VisorViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
+        // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
+        preferenciaTema = PreferenciaTema(this)
         // Tras una rotación savedInstanceState != null: el ViewModel ya tiene el archivo abierto.
         if (savedInstanceState == null) {
             procesarIntentExterno(intent)
         }
-        enableEdgeToEdge()
         setContent {
-            VisorDeTextoTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    VisorApp(visor = visor, ajustesVm = ajustesVm, modifier = Modifier.padding(innerPadding))
+            // K-35: tras rotar o reabrir se vuelve a leer de las preferencias; el cambio desde el panel
+            // actualiza este estado (efecto inmediato, sin reiniciar) y además se guarda.
+            var modoTema by remember { mutableStateOf(preferenciaTema.cargar()) }
+            val oscuro = esTemaOscuro(modoTema)
+
+            // Barras del sistema coherentes con el tema elegido (no con el del sistema): íconos claros
+            // sobre fondo oscuro e íconos oscuros sobre fondo claro. Las barras son transparentes y la
+            // app pinta detrás de ellas (ver BarraSuperior y BarraEstado).
+            DisposableEffect(oscuro) {
+                val transparente = android.graphics.Color.TRANSPARENT
+                val estilo = if (oscuro) {
+                    SystemBarStyle.dark(transparente)
+                } else {
+                    SystemBarStyle.light(transparente, transparente)
+                }
+                enableEdgeToEdge(statusBarStyle = estilo, navigationBarStyle = estilo)
+                onDispose { }
+            }
+
+            VisorDeTextoTheme(modo = modoTema) {
+                // Los márgenes del sistema los resuelve PantallaVisor, para que las barras pinten bajo ellos.
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                ) { _ ->
+                    VisorApp(
+                        visor = visor,
+                        ajustesVm = ajustesVm,
+                        modoTema = modoTema,
+                        onModoTemaCambio = { nuevo ->
+                            modoTema = nuevo
+                            preferenciaTema.guardar(nuevo)
+                        },
+                    )
                 }
             }
         }
@@ -137,7 +210,13 @@ class MainActivity : ComponentActivity() {
 
 /** Conecta el ViewModel con la pantalla y con el selector de documentos del sistema. */
 @Composable
-private fun VisorApp(visor: VisorViewModel, ajustesVm: AjustesViewModel, modifier: Modifier = Modifier) {
+private fun VisorApp(
+    visor: VisorViewModel,
+    ajustesVm: AjustesViewModel,
+    modoTema: ModoTema,
+    onModoTemaCambio: (ModoTema) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val estado by visor.estado.collectAsState()
     val ajustes by ajustesVm.ajustes.collectAsState()
     val selector = rememberLauncherForActivityResult(
@@ -157,6 +236,8 @@ private fun VisorApp(visor: VisorViewModel, ajustesVm: AjustesViewModel, modifie
         prepararSalto = visor::prepararSalto,
         ajustes = ajustes,
         onAjustesCambio = ajustesVm::actualizar,
+        modoTema = modoTema,
+        onModoTemaCambio = onModoTemaCambio,
         modifier = modifier,
     )
 }
@@ -171,6 +252,8 @@ fun PantallaVisor(
     prepararSalto: (Int, Long) -> Unit,
     ajustes: AjustesLectura = AjustesLectura(),
     onAjustesCambio: ((AjustesLectura) -> AjustesLectura) -> Unit = {},
+    modoTema: ModoTema = ModoTema.SISTEMA,
+    onModoTemaCambio: (ModoTema) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var campo by rememberSaveable { mutableStateOf("") }
@@ -207,10 +290,11 @@ fun PantallaVisor(
         if (!hayArchivo) mostrarInformacion = false
     }
 
-    // K-18: presentación del área de lectura. Alto contraste usa colores literales (core/Contraste.kt) según
-    // el tema del sistema; no cambia botones, campos ni diálogos. Ningún ajuste entra en las claves de
+    // K-18: presentación del área de lectura. Alto contraste usa colores literales (core/Contraste.kt).
+    // K-35: el par (negro/blanco) sigue al tema elegido en la app (Sistema, Claro u Oscuro), no solo al
+    // del sistema. No cambia botones, campos ni diálogos. Ningún ajuste entra en las claves de
     // produceState: cambiarlos no vuelve a leer el archivo.
-    val temaOscuro = isSystemInDarkTheme()
+    val temaOscuro = esTemaOscuro(modoTema)
     val colores = if (ajustes.altoContraste) coloresAltoContraste(temaOscuro) else null
     val colorTexto = if (colores != null) Color(colores.texto) else Color.Unspecified
     val fondoLectura = if (colores != null) Modifier.background(Color(colores.fondo)) else Modifier
@@ -235,70 +319,59 @@ fun PantallaVisor(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onAbrir) { Text("Abrir archivo") }
-            Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(
-                onClick = { mostrarInformacion = true },
-                enabled = hayArchivo,
-            ) { Text("Información") }
-        }
-        // K-18: fila propia para que los tres botones quepan en pantallas estrechas.
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = { mostrarAjustes = true }) { Text("Ajustes de lectura") }
+    // Solo los márgenes laterales (muescas, barra en horizontal) se aplican aquí; los de arriba y abajo
+    // los toman las barras, que así pintan su fondo bajo las barras del sistema.
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    ) {
+        BarraSuperior(
+            hayArchivo = hayArchivo,
+            onAbrir = onAbrir,
+            onInformacion = { mostrarInformacion = true },
+            onAjustes = { mostrarAjustes = true },
+        )
 
         if (estado.mostrandoLineas) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = campo,
-                    onValueChange = { nuevo -> campo = nuevo.filter { c -> c in '0'..'9' }.take(19) },
-                    label = { Text("Ir a línea") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Go,
-                    ),
-                    keyboardActions = KeyboardActions(onGo = { irALinea() }),
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(onClick = irALinea) { Text("Ir") }
-            }
-            mensaje?.let { Text(text = it, modifier = Modifier.padding(top = 4.dp)) }
-            Spacer(modifier = Modifier.height(8.dp))
-            if (estado.indexadoCompleto) {
-                Text("Total: ${formatearNumero(estado.totalLineas ?: estado.lineasConocidas)} líneas")
-            } else {
-                LinearProgressIndicator(
-                    progress = { estado.progreso },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("Indexando… ${formatearNumero(estado.lineasConocidas)} líneas encontradas")
-            }
+            FilaIrALinea(
+                campo = campo,
+                onCampo = { nuevo -> campo = nuevo.filter { c -> c in '0'..'9' }.take(19) },
+                mensaje = mensaje,
+                onIr = irALinea,
+            )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(if (estado.mostrandoLineas) Modifier else Modifier.navigationBarsPadding()),
+        ) {
             when {
-                estado.error -> Text("No se pudo abrir el archivo")
-                estado.cargando -> CircularProgressIndicator()
+                estado.sesionId == 0 -> PantallaVacia(onAbrir = onAbrir)
+                estado.error -> MensajeCentrado("No se pudo abrir el archivo", esError = true)
+                estado.cargando -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 estado.sinLecturaPorVentanas -> {
                     val texto = estado.textoInicio.orEmpty()
                     if (texto.isEmpty()) {
-                        Text("Archivo vacío")
+                        MensajeCentrado("Archivo vacío")
                     } else {
                         Column {
-                            Text("Este origen no admite lectura por ventanas: se muestran solo los primeros 8 KiB.")
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Este origen no admite lectura por ventanas: se muestran solo los primeros 8 KiB.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
                             Text(
                                 text = texto,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .then(fondoLectura)
-                                    .verticalScroll(desplazamientoTexto),
+                                    .verticalScroll(desplazamientoTexto)
+                                    .padding(horizontal = 16.dp),
                                 color = colorTexto,
                                 fontSize = tamanoSp,
                                 lineHeight = interlineadoSp,
@@ -306,10 +379,15 @@ fun PantallaVisor(
                         }
                     }
                 }
-                estado.vacio -> Text("Archivo vacío")
+                estado.vacio -> MensajeCentrado("Archivo vacío")
                 estado.mostrandoLineas -> {
                     val cantidad = estado.lineasConocidas.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    LazyColumn(state = estadoLista, modifier = Modifier.fillMaxSize().then(fondoLectura)) {
+                    // Zona de lectura: sobre el fondo, padding horizontal de 16 dp y sin rayas alternas.
+                    LazyColumn(
+                        state = estadoLista,
+                        modifier = Modifier.fillMaxSize().then(fondoLectura),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
                         items(count = cantidad) { indice ->
                             FilaLinea(
                                 idSesion = estado.sesionId,
@@ -324,6 +402,10 @@ fun PantallaVisor(
                 }
             }
         }
+
+        if (estado.mostrandoLineas) {
+            BarraEstado(estado = estado)
+        }
     }
 
     if (mostrarInformacion && hayArchivo) {
@@ -331,7 +413,261 @@ fun PantallaVisor(
     }
 
     if (mostrarAjustes) {
-        PanelAjustesLectura(ajustes = ajustes, onCambio = onAjustesCambio, onCerrar = { mostrarAjustes = false })
+        PanelAjustesLectura(
+            ajustes = ajustes,
+            onCambio = onAjustesCambio,
+            onCerrar = { mostrarAjustes = false },
+            modoTema = modoTema,
+            onModoTema = onModoTemaCambio,
+        )
+    }
+}
+
+/** Línea fina de 1 dp, como el filete de un libro. Solo decorativa: es el único uso de "contorno". */
+@Composable
+private fun Separador(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.outline),
+    )
+}
+
+/**
+ * Barra superior (56 dp, fondo superficie, línea inferior de 1 dp): logo y título a la izquierda;
+ * a la derecha, las tres acciones que ya existían. Cada una conserva su texto accesible exacto
+ * ("Abrir archivo", "Información", "Ajustes de lectura") y su comportamiento.
+ */
+@Composable
+private fun BarraSuperior(
+    hayArchivo: Boolean,
+    onAbrir: () -> Unit,
+    onInformacion: () -> Unit,
+    onAjustes: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ALTO_BARRA_SUPERIOR)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LogoGafas(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleMedium, // Serif SemiBold 18 sp, letterSpacing 0,5 sp
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconoBarra(descripcion = "Abrir archivo", onClick = onAbrir, dibujo = ::dibujarCarpeta)
+            IconoBarra(
+                descripcion = "Información",
+                onClick = onInformacion,
+                enabled = hayArchivo,
+                dibujo = ::dibujarInformacion,
+            )
+            IconoBarra(descripcion = "Ajustes de lectura", onClick = onAjustes, dibujo = ::dibujarAjustes)
+        }
+        Separador()
+    }
+}
+
+/**
+ * Acción de la barra: glifo de línea fina (mismo trazo que el logo), dibujado con Canvas porque no
+ * se agrega material-icons-extended ni se asume qué íconos trae la dependencia actual. El texto
+ * accesible es [descripcion], igual al texto del botón que reemplaza.
+ */
+@Composable
+private fun IconoBarra(
+    descripcion: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    dibujo: DrawScope.(color: Color, trazo: Stroke, u: Float) -> Unit,
+) {
+    val base = MaterialTheme.colorScheme.onSurface
+    val color = if (enabled) base else base.copy(alpha = 0.38f)
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = descripcion },
+    ) {
+        Canvas(modifier = Modifier.size(24.dp)) {
+            val u = size.width / 24f
+            dibujo(color, Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round), u)
+        }
+    }
+}
+
+/** Carpeta abierta (Abrir archivo). Rejilla de 24. */
+private fun dibujarCarpeta(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
+    val ruta = Path().apply {
+        moveTo(3f * u, 6f * u)
+        lineTo(9f * u, 6f * u)
+        lineTo(11f * u, 8.5f * u)
+        lineTo(21f * u, 8.5f * u)
+        lineTo(21f * u, 19f * u)
+        lineTo(3f * u, 19f * u)
+        close()
+    }
+    escena.drawPath(path = ruta, color = color, style = trazo)
+}
+
+/** Círculo con una "i" (Información). */
+private fun dibujarInformacion(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
+    escena.drawCircle(color = color, radius = 9f * u, center = Offset(12f * u, 12f * u), style = trazo)
+    escena.drawLine(color, Offset(12f * u, 11f * u), Offset(12f * u, 17f * u), strokeWidth = trazo.width, cap = StrokeCap.Round)
+    escena.drawCircle(color = color, radius = 1.1f * u, center = Offset(12f * u, 7.6f * u))
+}
+
+/** Dos reguladores (Ajustes de lectura). */
+private fun dibujarAjustes(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
+    fun linea(x1: Float, x2: Float, y: Float) =
+        escena.drawLine(color, Offset(x1 * u, y * u), Offset(x2 * u, y * u), strokeWidth = trazo.width, cap = StrokeCap.Round)
+    linea(4f, 6.8f, 8f); linea(11.2f, 20f, 8f)
+    linea(4f, 12.8f, 16f); linea(17.2f, 20f, 16f)
+    escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(9f * u, 8f * u), style = trazo)
+    escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(15f * u, 16f * u), style = trazo)
+}
+
+/** Pantalla sin archivo: logo, nombre, lema, frase en cursiva y el botón "Abrir archivo" en acento. */
+@Composable
+private fun PantallaVacia(onAbrir: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        LogoGafas(modifier = Modifier.size(72.dp), color = MaterialTheme.colorScheme.onBackground)
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineMedium, // Serif SemiBold 28 sp
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.vacio_lema),
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.vacio_frase),
+            fontFamily = FontFamily.Serif,
+            fontStyle = FontStyle.Italic,
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(40.dp))
+        Button(onClick = onAbrir, shape = FormaControl) { Text("Abrir archivo") }
+    }
+}
+
+/** Mensajes existentes ("Archivo vacío", "No se pudo abrir el archivo"): mismo texto, estilo sobrio. */
+@Composable
+private fun BoxScope.MensajeCentrado(texto: String, esError: Boolean = false) {
+    Text(
+        text = texto,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (esError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+    )
+}
+
+/** Campo "Ir a línea" y botón "Ir", con el mensaje del salto debajo. Misma lógica que antes. */
+@Composable
+private fun FilaIrALinea(
+    campo: String,
+    onCampo: (String) -> Unit,
+    mensaje: String?,
+    onIr: () -> Unit,
+) {
+    val esquema = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = campo,
+                onValueChange = onCampo,
+                label = { Text("Ir a línea") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Go,
+                ),
+                keyboardActions = KeyboardActions(onGo = { onIr() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = esquema.primary,
+                    unfocusedBorderColor = esquema.onSurfaceVariant,
+                    focusedLabelColor = esquema.primary,
+                    unfocusedLabelColor = esquema.onSurfaceVariant,
+                    cursorColor = esquema.primary,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(onClick = onIr, shape = FormaControl) { Text("Ir") }
+        }
+        mensaje?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = esquema.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Barra inferior de estado (fondo superficie, línea superior de 1 dp): estado del índice en
+ * textoSec 13 sp y, mientras se indexa, una línea de progreso de 2 dp en acento. Mismos textos de antes.
+ */
+@Composable
+private fun BarraEstado(estado: EstadoVisor) {
+    val esquema = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Separador()
+        Column(modifier = Modifier.fillMaxWidth().background(esquema.surface).navigationBarsPadding()) {
+            if (!estado.indexadoCompleto) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(estado.progreso, 0f..1f) },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(estado.progreso.coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(esquema.primary),
+                    )
+                }
+            }
+            Text(
+                text = if (estado.indexadoCompleto) {
+                    "Total: ${formatearNumero(estado.totalLineas ?: estado.lineasConocidas)} líneas"
+                } else {
+                    "Indexando… ${formatearNumero(estado.lineasConocidas)} líneas encontradas"
+                },
+                fontSize = 13.sp,
+                color = esquema.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 
@@ -345,6 +681,10 @@ private fun PanelInformacion(estado: EstadoVisor, onCerrar: () -> Unit) {
     val calculando = "Calculando…"
     AlertDialog(
         onDismissRequest = onCerrar,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
         title = { Text("Información") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -356,14 +696,18 @@ private fun PanelInformacion(estado: EstadoVisor, onCerrar: () -> Unit) {
                 CampoInformacion("Líneas", textoLineas(estado))
             }
         },
-        confirmButton = { TextButton(onClick = onCerrar) { Text("Cerrar") } },
+        confirmButton = { TextButton(onClick = onCerrar, shape = FormaControl) { Text("Cerrar") } },
     )
 }
 
 @Composable
 private fun CampoInformacion(etiqueta: String, valor: String) {
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Text(text = etiqueta, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = etiqueta,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(text = valor, style = MaterialTheme.typography.bodyMedium)
     }
 }
