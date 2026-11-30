@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,6 +95,7 @@ import io.github.cake.visordetexto.android.PreferenciaTema
 import io.github.cake.visordetexto.core.AjustesLectura
 import io.github.cake.visordetexto.core.Codificacion
 import io.github.cake.visordetexto.core.DatosIntentEntrada
+import io.github.cake.visordetexto.core.EstadoBusqueda
 import io.github.cake.visordetexto.core.Linea
 import io.github.cake.visordetexto.core.MAX_CARACTERES_BIONICA
 import io.github.cake.visordetexto.core.TipoArchivo
@@ -102,6 +104,7 @@ import io.github.cake.visordetexto.core.extraerUriDesdeIntent
 import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.limiteBionica
 import io.github.cake.visordetexto.core.rangosNegrita
+import io.github.cake.visordetexto.ui.BarraBusqueda
 import io.github.cake.visordetexto.ui.LogoGafas
 import io.github.cake.visordetexto.ui.PanelAjustesLectura
 import io.github.cake.visordetexto.ui.theme.ModoTema
@@ -111,6 +114,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.nio.charset.Charset
 
 private const val SUFIJO_TRUNCADA = "… [línea truncada]"
 
@@ -119,6 +123,27 @@ private val FormaControl = RoundedCornerShape(4.dp)
 
 /** K-35: altura de la barra superior. */
 private val ALTO_BARRA_SUPERIOR = 56.dp
+
+private const val MENSAJE_BUSQUEDA_NO_DISPONIBLE = "Búsqueda no disponible para esta codificación"
+private val CHARSET_WINDOWS_1252: Charset = Charset.forName("windows-1252")
+
+/**
+ * K-17b / I5: charset con el que se busca según la detección de K-15, o null si la búsqueda no está
+ * disponible.
+ *  - [informacion] null: la detección aún no terminó -> UTF-8 provisional (único caso permitido).
+ *  - terminó sin análisis válido (analisis == null) o con un tipo que no es texto -> null.
+ *  - UTF-8 y UTF-8 con BOM -> UTF-8; Windows-1252 -> windows-1252; UTF-16LE/BE o sin codificación -> null.
+ */
+internal fun charsetDeBusqueda(informacion: InformacionArchivo?): Charset? {
+    if (informacion == null) return Charsets.UTF_8
+    val deteccion = informacion.analisis?.deteccion ?: return null
+    if (deteccion.tipo != TipoArchivo.TEXTO) return null
+    return when (deteccion.codificacion) {
+        Codificacion.UTF8, Codificacion.UTF8_CON_BOM -> Charsets.UTF_8
+        Codificacion.WINDOWS_1252 -> CHARSET_WINDOWS_1252
+        Codificacion.UTF16LE, Codificacion.UTF16BE, null -> null
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private lateinit var visor: VisorViewModel
@@ -219,6 +244,7 @@ private fun VisorApp(
 ) {
     val estado by visor.estado.collectAsState()
     val ajustes by ajustesVm.ajustes.collectAsState()
+    val estadoBusqueda by visor.estadoBusqueda.collectAsState()
     val selector = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -238,6 +264,11 @@ private fun VisorApp(
         onAjustesCambio = ajustesVm::actualizar,
         modoTema = modoTema,
         onModoTemaCambio = onModoTemaCambio,
+        estadoBusqueda = estadoBusqueda,
+        onBuscar = visor::buscarTexto,
+        onSiguiente = visor::siguienteCoincidencia,
+        onCancelarBusqueda = visor::cancelarBusqueda,
+        onReiniciarBusqueda = visor::reiniciarBusqueda,
         modifier = modifier,
     )
 }
@@ -254,6 +285,11 @@ fun PantallaVisor(
     onAjustesCambio: ((AjustesLectura) -> AjustesLectura) -> Unit = {},
     modoTema: ModoTema = ModoTema.SISTEMA,
     onModoTemaCambio: (ModoTema) -> Unit = {},
+    estadoBusqueda: EstadoBusqueda = EstadoBusqueda.Inactiva,
+    onBuscar: (String, Charset, Boolean) -> Unit = { _, _, _ -> },
+    onSiguiente: () -> Unit = {},
+    onCancelarBusqueda: () -> Unit = {},
+    onReiniciarBusqueda: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var campo by rememberSaveable { mutableStateOf("") }
@@ -267,6 +303,20 @@ fun PantallaVisor(
     val desplazamientoTexto = rememberScrollState()
     val alcance = rememberCoroutineScope()
     var saltoEnCurso by remember { mutableStateOf<Job?>(null) }
+    // La sesión vigente, siempre al día: un salto tardío la compara con la que lo inició.
+    val sesionVigente by rememberUpdatedState(estado.sesionId)
+
+    // K-17b (I7): consulta, opción y visibilidad del panel sobreviven a la rotación. El estado de la
+    // búsqueda propiamente dicho vive en el ViewModel.
+    var consultaBusqueda by rememberSaveable { mutableStateOf("") }
+    var ignorarMayusculas by rememberSaveable { mutableStateOf(false) }
+    var mostrarBusqueda by rememberSaveable { mutableStateOf(false) }
+    // Offset del último resultado ya desplazado: impide repetir el salto al recomponer o rotar.
+    var ultimoResultadoDesplazado by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Sesión en la que se lanzó la búsqueda vigente: un resultado solo desplaza si es de la sesión actual.
+    var sesionDeBusqueda by rememberSaveable { mutableIntStateOf(0) }
+    // Huella (opción|consulta) de la solicitud en curso, para no lanzar dos veces la misma.
+    var solicitudEnCurso by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Hay información que mostrar si se abrió (o se está abriendo) un archivo sin error.
     val hayArchivo = estado.sesionId > 0 &&
@@ -279,6 +329,15 @@ fun PantallaVisor(
         if (estado.sesionId != sesionVista) {
             sesionVista = estado.sesionId
             mensaje = null
+            // Un salto pendiente del archivo anterior no debe desplazar el nuevo.
+            saltoEnCurso?.cancel()
+            // K-17b: el ViewModel ya reinició el controlador en abrirArchivo; aquí se limpia la parte de la UI.
+            consultaBusqueda = ""
+            mostrarBusqueda = false
+            ultimoResultadoDesplazado = null
+            sesionDeBusqueda = 0
+            solicitudEnCurso = null
+            onReiniciarBusqueda()
             estadoLista.scrollToItem(0)
             desplazamientoTexto.scrollTo(0)
         }
@@ -301,8 +360,10 @@ fun PantallaVisor(
     val tamanoSp = ajustes.tamanoFuente.sp
     val interlineadoSp = (ajustes.tamanoFuente * ajustes.interlineado).sp
 
-    val irALinea: () -> Unit = {
-        when (val r = resolverSalto(campo)) {
+    // K-17b (I6): UN solo procedimiento de salto, con la entrada como parámetro. Lo usan el campo
+    // "Ir a línea" (irALinea) y los resultados de la búsqueda; no hay otra navegación.
+    val saltarALinea: (String) -> Unit = { entrada ->
+        when (val r = resolverSalto(entrada)) {
             is ResultadoSalto.Desplazar -> {
                 mensaje = null
                 val idSesion = estado.sesionId
@@ -312,10 +373,78 @@ fun PantallaVisor(
                     // recién después se desplaza: así las filas que quedan a la vista ya tienen su
                     // texto real en el primer cuadro y la lista no cambia de alto bajo el destino.
                     withContext(Dispatchers.IO) { prepararSalto(idSesion, r.indice + 1L) }
-                    estadoLista.scrollToItem(r.indice)
+                    // Si el archivo se reemplazó mientras se precargaba, no se desplaza el nuevo.
+                    if (sesionVigente == idSesion) estadoLista.scrollToItem(r.indice)
                 }
             }
             is ResultadoSalto.Mensaje -> mensaje = r.texto
+        }
+    }
+    val irALinea: () -> Unit = { saltarALinea(campo) }
+
+    // ---- K-17b: búsqueda ----
+    // Disponible solo con un archivo abierto con lectura por ventanas (I3).
+    val busquedaAccesible = estado.sesionId > 0 && !estado.cargando && !estado.error &&
+        !estado.sinLecturaPorVentanas
+    // Charset según la detección de K-15; null = codificación no compatible (I5).
+    val charsetBusqueda = charsetDeBusqueda(estado.informacion)
+
+    // Botón Buscar y tecla Buscar del teclado ejecutan ESTA misma función. Si ya hay una búsqueda en
+    // curso con la misma consulta y opción, no se lanza otra (el controlador reiniciaría la lectura).
+    val iniciarBusqueda: () -> Unit = {
+        val charset = charsetBusqueda
+        if (busquedaAccesible && charset != null) {
+            val solicitud = "${if (ignorarMayusculas) 1 else 0}|$consultaBusqueda"
+            val duplicada = estadoBusqueda is EstadoBusqueda.Buscando && solicitudEnCurso == solicitud
+            if (!duplicada) {
+                ultimoResultadoDesplazado = null
+                sesionDeBusqueda = estado.sesionId
+                solicitudEnCurso = solicitud
+                onBuscar(consultaBusqueda, charset, ignorarMayusculas)
+            }
+        }
+    }
+    val irASiguiente: () -> Unit = {
+        if (busquedaAccesible && charsetBusqueda != null) {
+            ultimoResultadoDesplazado = null
+            sesionDeBusqueda = estado.sesionId
+            onSiguiente()
+        }
+    }
+    // Abrir/cerrar el panel (I4). Al cerrar: cancelar(), reiniciar() y ocultar. No toca la lista.
+    val alternarBusqueda: () -> Unit = {
+        if (mostrarBusqueda) {
+            onCancelarBusqueda()
+            onReiniciarBusqueda()
+            ultimoResultadoDesplazado = null
+            mostrarBusqueda = false
+        } else {
+            mostrarBusqueda = true
+        }
+    }
+
+    // Si ya no hay archivo con lectura por ventanas, o la detección dice que la codificación no es
+    // compatible, se cancela y reinicia la búsqueda en curso (y el panel no puede quedar abierto sin archivo).
+    LaunchedEffect(busquedaAccesible, charsetBusqueda) {
+        if (!busquedaAccesible) mostrarBusqueda = false
+        if (!busquedaAccesible || charsetBusqueda == null) {
+            onCancelarBusqueda()
+            onReiniciarBusqueda()
+            ultimoResultadoDesplazado = null
+        }
+    }
+
+    // I6: Encontrada(linea, offset) desplaza UNA vez por resultado, con el mismo procedimiento de
+    // "Ir a línea". No se repite al recomponer ni al rotar (el offset ya desplazado se guarda), y un
+    // resultado solo desplaza si pertenece a la sesión actual. EncontradaSinLineaAun no desplaza.
+    LaunchedEffect(estadoBusqueda) {
+        val e = estadoBusqueda
+        if (e is EstadoBusqueda.Encontrada &&
+            e.offset != ultimoResultadoDesplazado &&
+            sesionDeBusqueda == estado.sesionId
+        ) {
+            ultimoResultadoDesplazado = e.offset
+            saltarALinea(e.linea.toString())
         }
     }
 
@@ -328,10 +457,33 @@ fun PantallaVisor(
     ) {
         BarraSuperior(
             hayArchivo = hayArchivo,
+            buscarHabilitado = busquedaAccesible,
+            onBuscar = alternarBusqueda,
             onAbrir = onAbrir,
             onInformacion = { mostrarInformacion = true },
             onAjustes = { mostrarAjustes = true },
         )
+
+        // Panel colapsable justo debajo de la barra superior y encima de la lista. Es un `if` propio:
+        // abrirlo o cerrarlo no reconstruye la lista (su estado de desplazamiento está elevado) ni la mueve.
+        if (mostrarBusqueda && busquedaAccesible) {
+            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                BarraBusqueda(
+                    consulta = consultaBusqueda,
+                    alCambiarConsulta = { consultaBusqueda = it },
+                    ignorarMayusculas = ignorarMayusculas,
+                    alCambiarIgnorar = { ignorarMayusculas = it },
+                    estado = estadoBusqueda,
+                    alBuscar = iniciarBusqueda,
+                    alSiguiente = irASiguiente,
+                    alCancelar = onCancelarBusqueda,
+                    busquedaHabilitada = charsetBusqueda != null,
+                    mensajeNoDisponible = if (charsetBusqueda == null) MENSAJE_BUSQUEDA_NO_DISPONIBLE else null,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+                Separador()
+            }
+        }
 
         if (estado.mostrandoLineas) {
             FilaIrALinea(
@@ -363,6 +515,12 @@ fun PantallaVisor(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                            Text(
+                                text = MENSAJE_BUSQUEDA_NO_DISPONIBLE,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                             Text(
                                 text = texto,
@@ -442,6 +600,8 @@ private fun Separador(modifier: Modifier = Modifier) {
 @Composable
 private fun BarraSuperior(
     hayArchivo: Boolean,
+    buscarHabilitado: Boolean,
+    onBuscar: () -> Unit,
     onAbrir: () -> Unit,
     onInformacion: () -> Unit,
     onAjustes: () -> Unit,
@@ -468,6 +628,12 @@ private fun BarraSuperior(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
+            )
+            IconoBarra(
+                descripcion = "Buscar en el archivo",
+                onClick = onBuscar,
+                enabled = buscarHabilitado,
+                dibujo = ::dibujarLupa,
             )
             IconoBarra(descripcion = "Abrir archivo", onClick = onAbrir, dibujo = ::dibujarCarpeta)
             IconoBarra(
@@ -537,6 +703,12 @@ private fun dibujarAjustes(escena: DrawScope, color: Color, trazo: Stroke, u: Fl
     linea(4f, 12.8f, 16f); linea(17.2f, 20f, 16f)
     escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(9f * u, 8f * u), style = trazo)
     escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(15f * u, 16f * u), style = trazo)
+}
+
+/** Lupa (Buscar en el archivo). */
+private fun dibujarLupa(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
+    escena.drawCircle(color = color, radius = 5.8f * u, center = Offset(10.5f * u, 10.5f * u), style = trazo)
+    escena.drawLine(color, Offset(14.8f * u, 14.8f * u), Offset(20f * u, 20f * u), strokeWidth = trazo.width, cap = StrokeCap.Round)
 }
 
 /** Pantalla sin archivo: logo, nombre, lema, frase en cursiva y el botón "Abrir archivo" en acento. */
