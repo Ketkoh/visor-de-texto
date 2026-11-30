@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">Visor de Texto</string>
+    <!-- K-35 -->
+    <string name="tema_titulo">Tema</string>
+    <string name="tema_sistema">Sistema</string>
+    <string name="tema_claro">Claro</string>
+    <string name="tema_oscuro">Oscuro</string>
+    <string name="vacio_lema">Gratuito · sin anuncios · privado</string>
+    <string name="vacio_frase">Un lugar tranquilo para leer.</string>
 </resources>
