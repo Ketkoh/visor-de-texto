@@ -57,11 +57,15 @@ private object EtiquetasHtml {
 
     /** Etiquetas cuyo contenido se omite por completo. */
     val OMITIBLES = hashSetOf(
-        "script", "style", "noscript", "template", "svg", "math", "iframe", "object", "form",
+        "script", "style", "noscript", "template", "svg", "math", "iframe", "object",
+        "select", "textarea", "button",
     )
 
     /** Las omitibles que además generan Aviso(CONTENIDO_OMITIDO). */
-    val CON_AVISO = hashSetOf("iframe", "object", "form")
+    val CON_AVISO = hashSetOf("iframe", "object", "select", "textarea", "button")
+
+    /** Las omitibles que son campos de formulario (junto con input). */
+    val CAMPOS = hashSetOf("select", "textarea", "button")
 
     /** Etiquetas que pueden aparecer dentro de `head` sin sacarnos de él. */
     val CABECERA = hashSetOf("meta", "link", "base", "title", "style", "script", "noscript", "template", "head")
@@ -235,6 +239,7 @@ private class ConstructorHtml(private val tok: TokenizadorHtml, private val limi
     private var enlace: String? = null
 
     private var avisoOmitido = false
+    private var avisoCampos = false
     private var avisoCita = false
     private var avisoTablaAnidada = false
     private var avisoProfundidad = false
@@ -253,7 +258,8 @@ private class ConstructorHtml(private val tok: TokenizadorHtml, private val limi
         volcar()
         val avisos = ArrayList<Aviso>()
         if (avisoOmitido) {
-            avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "Se omitieron formularios, controles y contenido incrustado"))
+            val detalle = if (avisoCampos) "campos de formulario omitidos" else "contenido incrustado omitido"
+            avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, detalle))
         }
         if (avisoCita) avisos.add(Aviso(CodigoAviso.ESTILO_SIMPLIFICADO, "Las citas en bloque se mostraron como texto normal"))
         if (avisoTablaAnidada) avisos.add(Aviso(CodigoAviso.ESTILO_SIMPLIFICADO, "Las tablas anidadas se aplanaron a texto"))
@@ -299,9 +305,11 @@ private class ConstructorHtml(private val tok: TokenizadorHtml, private val limi
         when (n) {
             "head" -> iniciarOmision("head")
             "title" -> abrirTitulo()
-            "input", "embed" -> avisoOmitido = true
+            "input" -> { avisoOmitido = true; avisoCampos = true }
+            "embed" -> avisoOmitido = true
             in EtiquetasHtml.OMITIBLES -> {
                 if (n in EtiquetasHtml.CON_AVISO) avisoOmitido = true
+                if (n in EtiquetasHtml.CAMPOS) avisoCampos = true
                 iniciarOmision(n)
             }
             "br" -> if (!(slots[B] >= 0 && slots[C] < 0)) acc.saltoLinea(neg > 0, cur > 0, mono > 0, enlace)

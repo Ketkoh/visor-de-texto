@@ -317,11 +317,20 @@ class K42LectorHtmlTest {
 
     @Test
     fun K42_formulariosYEmbebidosSeOmitenConAviso() {
-        val d = doc("<p>a</p><form><input name=x><p>dentro</p></form><iframe src=u>no</iframe><embed src=v><p>b</p>")
+        val d = doc("<p>a</p><form><input name=x></form><iframe src=u>no</iframe><embed src=v><p>b</p>")
         assertEquals(listOf<Bloque>(p("a"), p("b")), d.bloques)
         assertEquals(listOf(CodigoAviso.CONTENIDO_OMITIDO), d.avisos.map { it.codigo })
         val d2 = doc("<p>x<input></p>")
         assertEquals(listOf(CodigoAviso.CONTENIDO_OMITIDO), d2.avisos.map { it.codigo })
+    }
+
+    @Test
+    fun K42_formTransparente() {
+        val d = doc("<form><h1>T</h1><p>uno</p><input value=\"x\"><select><option>op</option></select></form>")
+        assertEquals(listOf<Bloque>(Encabezado(1, listOf(Tramo("T"))), p("uno")), d.bloques)
+        assertEquals(listOf(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "campos de formulario omitidos")), d.avisos)
+        // Sin campos no hay aviso.
+        assertTrue(doc("<form><p>solo texto</p></form>").avisos.isEmpty())
     }
 
     @Test
