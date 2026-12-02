@@ -32,8 +32,17 @@ Verificación del coordinador en cada rama: suite completa ejecutada por él, di
 | K-13 | k-13-visor-pdf @ f2188fa | 188 / 11 / 0 | APROBAR; correcciones verificadas por el coordinador | PR + prueba instrumentada en emulador |
 | K-14 | k-14-docx-odt @ 6dca422 | 254 / 11 / 0 | CAMBIOS REQUERIDOS (XXE con BOM UTF-8) → corregido y verificado | PR + prueba instrumentada |
 | K-41 | k-41-csv-json-md @ 07e7c92 (incluye K-14) | 297 / 11 / 0 | APROBAR + correcciones | PR después de K-14 |
+| K-45 | k-45-docx-pdf @ a8e4943 | 248 / 11 / 0 | APROBAR + correcciones (tope de 500 páginas, bloques de 200k caracteres) | PR + prueba instrumentada + revisión visual del PDF |
+| K-42 | k-42-html @ 89eb116 (sobre K-41) | 322 / 11 / 0 | APROBAR (estrés: 1M de etiquetas en menos de 1,3 s) | PR después de K-41 |
 
-**Orden de fusión:** K-40 → K-16r → K-03 → K-13 → K-14 → K-41.
+**Orden de fusión:** K-40 → K-16r → K-03 → K-13 → K-14 → K-41 → K-42 → K-45.
+
+**Seguimiento (después de K-44):**
+- Tope global de elementos anidados (ítems y celdas) en todos los lectores; hoy maxBloques solo cuenta el primer nivel y el OOM se devuelve como error.
+- En HTML: texto del head tras un script, y comentarios vacíos `<!-->`.
+- En MD: estilos pegados dentro de una palabra.
+
+**K-43 (RTF):** en espera. Es la primera en recortarse; se lanza solo si K-44 avanza.
 
 **Incidente:** K-14 y K-41 declararon el mismo `protegido` en el mismo paquete; habría roto main al fusionar. Se resolvió integrando K-14 en K-41.
 **Regla nueva:** si dos tarjetas en paralelo escriben en el mismo paquete, el encargo fija los nombres compartidos y la segunda rama parte de la primera.
