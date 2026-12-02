@@ -74,6 +74,8 @@ fun generarPdf(
         throw e
     } catch (e: OutOfMemoryError) {
         ResultadoGeneracionPdf.Fallo("No hay memoria suficiente para generar el PDF.")
+    } catch (e: StackOverflowError) {
+        ResultadoGeneracionPdf.Fallo("El documento es demasiado complejo para generar el PDF.")
     } catch (e: java.io.IOException) {
         ResultadoGeneracionPdf.Fallo("No se pudo escribir el PDF.")
     } catch (e: Exception) {
@@ -99,6 +101,7 @@ private const val NIVEL_MAX_SANGRIA = 8
 private const val ESPACIO_BLOQUES = 6f
 private const val RELLENO_CELDA = 3f
 private const val ANCHO_MIN = 40f
+private const val MAX_CARACTERES_BLOQUE = 200_000
 
 private class PdfRenderizador(private val pdf: PdfDocument, private val op: OpcionesPdf) {
     val avisos = ArrayList<String>()
@@ -114,6 +117,7 @@ private class PdfRenderizador(private val pdf: PdfDocument, private val op: Opci
     private var y = 0f
     private var recienNueva = true
     private var marcador: String? = null
+    private var avisoTruncado = false
 
     private val pincelLinea = Paint().apply {
         color = Color.BLACK
@@ -192,9 +196,9 @@ private class PdfRenderizador(private val pdf: PdfDocument, private val op: Opci
                 }
                 texto(construir(b.tramos, negritaTotal = true), tam, x, ancho, false, null)
             }
-            is Parrafo -> texto(construir(b.tramos), TAM_PARRAFO, x, ancho, false, null)
+            is Parrafo -> texto(construir(b.tramos, limite = true), TAM_PARRAFO, x, ancho, false, null)
             is BloqueCodigo -> texto(
-                SpannableStringBuilder(b.texto), TAM_CODIGO, x, ancho, true, Typeface.MONOSPACE,
+                SpannableStringBuilder(limitar(b.texto)), TAM_CODIGO, x, ancho, true, Typeface.MONOSPACE,
             )
             is Imagen -> {
                 val s = SpannableStringBuilder("[Imagen: ${b.textoAlternativo.orEmpty()}]")
@@ -224,8 +228,11 @@ private class PdfRenderizador(private val pdf: PdfDocument, private val op: Opci
     }
 
     private fun lista(l: Lista, x: Float, ancho: Float, nivel: Int) {
-        val xContenido = x + SANGRIA_NIVEL
-        val anchoContenido = (ancho - SANGRIA_NIVEL).coerceAtLeast(ANCHO_MIN)
+        // Sangría según el marcador más ancho del nivel (por ejemplo "100."), mínimo 18 pt.
+        val masAncho = if (l.ordenada) "${l.elementos.size}." else "•"
+        val sangria = (pincelMarcador.measureText(masAncho) + 4f).coerceAtLeast(SANGRIA_NIVEL)
+        val xContenido = x + sangria
+        val anchoContenido = (ancho - sangria).coerceAtLeast(ANCHO_MIN)
         // La sangría de las listas anidadas se acota: pasado NIVEL_MAX_SANGRIA ya no crece.
         val xAnidada = if (nivel < NIVEL_MAX_SANGRIA) xContenido else x
         val anchoAnidada = if (nivel < NIVEL_MAX_SANGRIA) anchoContenido else ancho
@@ -233,18 +240,50 @@ private class PdfRenderizador(private val pdf: PdfDocument, private val op: Opci
             marcador = if (l.ordenada) "${i + 1}." else "•"
             marcadorX = x
             for (b in el.bloques) {
+                // Si el primer bloque no es texto, el marcador va en su propia línea.
+                if (marcador != null && (b is Tabla || b is Separador || b is Lista)) marcadorPropio(xContenido, anchoContenido)
                 if (b is Lista) bloque(b, xAnidada, anchoAnidada, nivel + 1) else bloque(b, xContenido, anchoContenido, nivel)
             }
-            marcador = null
+            if (marcador != null) marcadorPropio(xContenido, anchoContenido)
         }
         espaciar()
     }
 
+    private fun marcadorPropio(xContenido: Float, ancho: Float) {
+        val m = marcador ?: return
+        marcador = null
+        texto(SpannableStringBuilder(m), TAM_PARRAFO, marcadorX, ancho + (xContenido - marcadorX), false, null)
+    }
     private var marcadorX = 0f
-    private fun construir(tramos: List<Tramo>, negritaTotal: Boolean = false): SpannableStringBuilder {
+    private fun avisarTruncado() {
+        if (!avisoTruncado) {
+            avisoTruncado = true
+            avisos.add("Se encontró un bloque truncado: tenía más de $MAX_CARACTERES_BLOQUE caracteres y se cortó.")
+        }
+    }
+
+    private fun limitar(s: String): String {
+        if (s.length <= MAX_CARACTERES_BLOQUE) return s
+        avisarTruncado()
+        return s.substring(0, MAX_CARACTERES_BLOQUE)
+    }
+
+    private fun construir(tramos: List<Tramo>, negritaTotal: Boolean = false, limite: Boolean = false): SpannableStringBuilder {
         val sb = SpannableStringBuilder()
-        for (t in tramos) {
-            if (t.texto.isEmpty()) continue
+        for (t0 in tramos) {
+            if (t0.texto.isEmpty()) continue
+            var t = t0
+            if (limite) {
+                val resto = MAX_CARACTERES_BLOQUE - sb.length
+                if (resto <= 0) {
+                    avisarTruncado()
+                    break
+                }
+                if (t0.texto.length > resto) {
+                    avisarTruncado()
+                    t = t0.copy(texto = t0.texto.substring(0, resto))
+                }
+            }
             val ini = sb.length
             sb.append(t.texto)
             val fin = sb.length

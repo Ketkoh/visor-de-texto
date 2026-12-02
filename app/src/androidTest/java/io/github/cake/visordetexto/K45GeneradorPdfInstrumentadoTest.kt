@@ -44,10 +44,11 @@ class K45GeneradorPdfInstrumentadoTest {
 
     private fun contexto() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun contarPaginas(archivo: File, vararg revisar: Int): Pair<Int, List<Boolean>> {
+    private fun contarPaginas(archivo: File, revisarExtremos: Boolean = true): Pair<Int, List<Boolean>> {
         ParcelFileDescriptor.open(archivo, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { r ->
-                val llenas = revisar.map { i ->
+                val indices = if (revisarExtremos && r.pageCount > 0) listOf(0, r.pageCount - 1) else emptyList()
+                val llenas = indices.map { i ->
                     r.openPage(i).use { p ->
                         val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(Color.WHITE)
@@ -70,9 +71,10 @@ class K45GeneradorPdfInstrumentadoTest {
         assertTrue(res.toString(), res is ResultadoGeneracionPdf.Exito)
         val paginas = (res as ResultadoGeneracionPdf.Exito).paginas
         assertTrue("paginas=$paginas", paginas > 1)
-        val (n, llenas) = contarPaginas(f, 0)
+        val (n, llenas) = contarPaginas(f)
         assertEquals(paginas, n)
-        assertTrue("la primera página está en blanco", llenas[0])
+        assertTrue("La primera página no debe estar en blanco", llenas[0])
+        assertTrue("La última página no debe estar en blanco", llenas[1])
         // Copia para revisión visual, sin permisos: almacenamiento externo propio de la app.
         ctx.getExternalFilesDir(null)?.let { f.copyTo(File(it, "k45_completo.pdf"), overwrite = true) }
     }
@@ -83,7 +85,7 @@ class K45GeneradorPdfInstrumentadoTest {
         val doc = Documento(Metadatos(FormatoDocumento.DOCX), emptyList(), emptyList())
         val res = f.outputStream().use { generarPdf(doc, it) }
         assertEquals(1, (res as ResultadoGeneracionPdf.Exito).paginas)
-        assertEquals(1, contarPaginas(f).first)
+        assertEquals(1, contarPaginas(f, false).first)
     }
 
     @Test
@@ -95,6 +97,6 @@ class K45GeneradorPdfInstrumentadoTest {
         res as ResultadoGeneracionPdf.Exito
         assertEquals(3, res.paginas)
         assertTrue(res.avisos.isNotEmpty())
-        assertEquals(3, contarPaginas(f).first)
+        assertEquals(3, contarPaginas(f, false).first)
     }
 }

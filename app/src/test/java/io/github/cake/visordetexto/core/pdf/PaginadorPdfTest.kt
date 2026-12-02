@@ -54,6 +54,23 @@ class PaginadorPdfTest {
     }
 
     @Test
+    fun K45_paginar_alturasNaNInfinitasYNegativasCuentanCero() {
+        val altos = listOf(Float.NaN, Float.POSITIVE_INFINITY, -5f, 0f, 10f)
+        assertEquals(listOf(0..4), paginarPdf(altos, 10f))
+    }
+
+    @Test
+    fun K45_paginar_altoUtilNaNSeTrataComoCero() {
+        assertEquals(listOf(0..0, 1..1), paginarPdf(listOf(5f, 5f), Float.NaN))
+        assertEquals(listOf(0..0), paginarPdf(listOf(5f), 100f, Float.NaN))
+    }
+
+    @Test
+    fun K45_paginar_alturasCeroNoGeneranPaginas() {
+        assertEquals(listOf(0..2), paginarPdf(listOf(0f, 0f, 0f), 0f))
+    }
+
+    @Test
     fun K45_paginar_diezMilLineasEsLineal() {
         val ini = System.nanoTime()
         val r = paginarPdf(List(10_000) { 12f }, 100f)
@@ -91,6 +108,6 @@ class PaginadorPdfTest {
         assertEquals(595, o.anchoPt)
         assertEquals(842, o.altoPt)
         assertEquals(56, o.margenPt)
-        assertEquals(2000, o.maxPaginas)
+        assertEquals(500, o.maxPaginas)
     }
 }

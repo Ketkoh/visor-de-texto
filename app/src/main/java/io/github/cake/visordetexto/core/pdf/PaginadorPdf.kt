@@ -21,7 +21,7 @@ data class OpcionesPdf(
     val anchoPt: Int = 595,
     val altoPt: Int = 842,
     val margenPt: Int = 56,
-    val maxPaginas: Int = 2000,
+    val maxPaginas: Int = 500,
 )
 
 /**
@@ -34,7 +34,8 @@ data class OpcionesPdf(
  *   espacio que queda y [inicioOcupado] es mayor que 0, el primer rango es vacío
  *   (`IntRange.EMPTY`): significa "empieza en una página nueva".
  * - Si [altoUtil] es 0 o negativo, ninguna línea cabe: cada línea va sola en su página.
- * - Los altos negativos se tratan como 0. Una lista vacía devuelve una lista vacía.
+ * - Los altos negativos, NaN o infinitos se tratan como 0. Un [altoUtil] NaN se trata como 0 y un
+ *   [inicioOcupado] NaN o infinito, como 0. Una lista vacía devuelve una lista vacía.
  *
  * @param altosLineas alto de cada línea, en orden.
  * @param altoUtil alto disponible por página.
@@ -48,12 +49,14 @@ fun paginarPdf(
 ): List<IntRange> {
     if (altosLineas.isEmpty()) return emptyList()
     val paginas = ArrayList<IntRange>()
+    val alto = if (altoUtil.isNaN()) 0f else altoUtil
     var inicio = 0
-    var y = inicioOcupado.coerceAtLeast(0f)
+    var y = if (inicioOcupado.isFinite()) inicioOcupado.coerceAtLeast(0f) else 0f
     var primeraPagina = true
     for (i in altosLineas.indices) {
-        val h = altosLineas[i].coerceAtLeast(0f)
-        if (y + h > altoUtil) {
+        val a = altosLineas[i]
+        val h = if (a.isFinite()) a.coerceAtLeast(0f) else 0f
+        if (y + h > alto) {
             if (i > inicio) {
                 paginas.add(inicio until i)
                 inicio = i
