@@ -17,7 +17,10 @@ import java.io.InputStream
 class LectorJson : LectorDocumento {
     override val formatos: Set<FormatoDocumento> = setOf(FormatoDocumento.JSON)
 
-    override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura {
+    override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura =
+        protegido { leerInterno(entrada, limites) }
+
+    private fun leerInterno(entrada: InputStream, limites: Limites): ResultadoLectura {
         val texto = when (val r = leerTexto(entrada, limites)) {
             is ResultadoTexto.Fallo -> return r.error
             is ResultadoTexto.Texto -> r.texto

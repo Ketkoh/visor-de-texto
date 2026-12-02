@@ -49,7 +49,10 @@ import org.commonmark.parser.Parser
 class LectorMarkdown : LectorDocumento {
     override val formatos: Set<FormatoDocumento> = setOf(FormatoDocumento.MD)
 
-    override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura {
+    override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura =
+        protegido { leerInterno(entrada, limites) }
+
+    private fun leerInterno(entrada: InputStream, limites: Limites): ResultadoLectura {
         val texto = when (val r = leerTexto(entrada, limites)) {
             is ResultadoTexto.Fallo -> return r.error
             is ResultadoTexto.Texto -> r.texto

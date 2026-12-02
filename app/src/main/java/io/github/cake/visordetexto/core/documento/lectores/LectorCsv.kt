@@ -21,7 +21,10 @@ import java.io.InputStream
 class LectorCsv : LectorDocumento {
     override val formatos: Set<FormatoDocumento> = setOf(FormatoDocumento.CSV)
 
-    override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura {
+    override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura =
+        protegido { leerInterno(entrada, limites) }
+
+    private fun leerInterno(entrada: InputStream, limites: Limites): ResultadoLectura {
         val texto = when (val r = leerTexto(entrada, limites)) {
             is ResultadoTexto.Fallo -> return r.error
             is ResultadoTexto.Texto -> r.texto
@@ -29,16 +32,27 @@ class LectorCsv : LectorDocumento {
         val separador = detectarSeparador(texto)
         val filas = ArrayList<List<Celda>>()
         var omitidas = 0
+        var celdas = 0
+        var cortePorCeldas = false
         val sinCerrar = analizar(texto, separador) { campos ->
-            if (filas.size < MAX_FILAS) {
-                filas.add(campos.map { Celda(listOf(Tramo(it))) })
-            } else {
+            val restantes = MAX_CELDAS - celdas
+            if (filas.size >= MAX_FILAS) {
                 omitidas++
+            } else if (restantes <= 0) {
+                cortePorCeldas = true
+            } else {
+                val usados = if (campos.size > restantes) campos.subList(0, restantes) else campos
+                if (usados.size < campos.size) cortePorCeldas = true
+                celdas += usados.size
+                filas.add(usados.map { Celda(listOf(Tramo(it))) })
             }
         }
         val avisos = mutableListOf<Aviso>()
         if (omitidas > 0) {
             avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "se omitieron $omitidas filas (máximo $MAX_FILAS)"))
+        }
+        if (cortePorCeldas) {
+            avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "se cortó por celdas (máximo $MAX_CELDAS)"))
         }
         if (sinCerrar) avisos.add(Aviso(CodigoAviso.ESTILO_SIMPLIFICADO, "comilla sin cerrar"))
         val bloques = if (filas.isEmpty()) emptyList() else listOf(Tabla(filas, true))
@@ -47,6 +61,7 @@ class LectorCsv : LectorDocumento {
 
     private companion object {
         const val MAX_FILAS = 10_000
+        const val MAX_CELDAS = 200_000
         val CANDIDATOS = charArrayOf(',', ';', '\t')
 
         /** Cuenta separadores fuera de comillas en las primeras 5 líneas lógicas. */
@@ -54,18 +69,30 @@ class LectorCsv : LectorDocumento {
             val conteos = Array(CANDIDATOS.size) { IntArray(5) }
             var linea = 0
             var enComillas = false
-            for (c in texto) {
-                if (c == '"') {
-                    enComillas = !enComillas
-                } else if (!enComillas) {
-                    if (c == '\n') {
-                        linea++
-                        if (linea >= 5) break
+            var inicioCampo = true
+            var i = 0
+            while (i < texto.length && linea < 5) {
+                val c = texto[i]
+                if (enComillas) {
+                    if (c == '"') {
+                        if (i + 1 < texto.length && texto[i + 1] == '"') i++ else enComillas = false
+                    }
+                } else if (c == '"' && inicioCampo) {
+                    enComillas = true
+                    inicioCampo = false
+                } else if (c == '\n') {
+                    linea++
+                    inicioCampo = true
+                } else {
+                    val k = CANDIDATOS.indexOf(c)
+                    if (k >= 0) {
+                        conteos[k][linea]++
+                        inicioCampo = true
                     } else {
-                        val i = CANDIDATOS.indexOf(c)
-                        if (i >= 0) conteos[i][linea]++
+                        inicioCampo = false
                     }
                 }
+                i++
             }
             var mejor = 0
             var mejorPuntaje = Pair(-1, -1)

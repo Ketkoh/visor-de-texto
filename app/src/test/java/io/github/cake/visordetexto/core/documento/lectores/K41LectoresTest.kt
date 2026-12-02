@@ -256,4 +256,49 @@ class K41LectoresTest {
         val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "a;b\n1;é".toByteArray(Charsets.UTF_16LE)
         assertEquals(listOf(c("a", "b"), c("1", "é")), tabla(exito(leer(LectorCsv(), bytes))))
     }
+
+    // ---- Correcciones de revisión ----
+    @Test
+    fun K41_csv_topeDe200000Celdas() {
+        val fila = (1..250_000).joinToString(",") { "x" }
+        val d = exito(leer(LectorCsv(), fila))
+        val filas = (d.bloques.single() as Tabla).filas
+        assertEquals(1, filas.size)
+        assertEquals(200_000, filas.sumOf { it.size })
+        assertEquals(1, d.avisos.size)
+        assertEquals(CodigoAviso.LIMITE_ALCANZADO, d.avisos[0].codigo)
+        assertTrue(d.avisos[0].detalle.contains("celdas"))
+    }
+
+    @Test
+    fun K41_csv_separadorIgnoraComillaEnMedioDeCampo() {
+        val d = exito(leer(LectorCsv(), "a;b\"c;d\n1;2;3"))
+        assertEquals(listOf(c("a", "b\"c", "d"), c("1", "2", "3")), tabla(d))
+    }
+
+    private fun entradaQueFalla(e: Throwable) = object : java.io.InputStream() {
+        override fun read(): Int = throw e
+        override fun read(b: ByteArray, off: Int, len: Int): Int = throw e
+    }
+
+    @Test
+    fun K41_r2_runtimeExceptionEsDanado() {
+        for (l in lectores) {
+            val r = l.leer(entradaQueFalla(RuntimeException("x")), Limites())
+            assertEquals(CodigoError.DANADO, codigoError(r).codigo)
+        }
+    }
+
+    @Test
+    fun K41_r2_cancelacionSePropaga() {
+        for (l in lectores) {
+            var propagada = false
+            try {
+                l.leer(entradaQueFalla(java.util.concurrent.CancellationException("c")), Limites())
+            } catch (e: java.util.concurrent.CancellationException) {
+                propagada = true
+            }
+            assertTrue(propagada)
+        }
+    }
 }

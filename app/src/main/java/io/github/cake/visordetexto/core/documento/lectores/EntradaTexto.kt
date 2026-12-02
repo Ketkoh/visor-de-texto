@@ -7,7 +7,6 @@ import io.github.cake.visordetexto.core.documento.CodigoError
 import io.github.cake.visordetexto.core.documento.Limites
 import io.github.cake.visordetexto.core.documento.ResultadoLectura
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.Charset
 import kotlin.coroutines.cancellation.CancellationException
@@ -46,8 +45,12 @@ fun leerTexto(entrada: InputStream, limites: Limites): ResultadoTexto {
         bytes = salida.toByteArray()
     } catch (e: CancellationException) {
         throw e
-    } catch (e: IOException) {
+    } catch (e: Exception) {
         return fallo(CodigoError.DANADO, "no se pudo leer la entrada")
+    } catch (e: OutOfMemoryError) {
+        return fallo(CodigoError.LIMITE_EXCEDIDO, "memoria insuficiente")
+    } catch (e: StackOverflowError) {
+        return fallo(CodigoError.LIMITE_EXCEDIDO, "pila agotada")
     }
 
     val deteccion = detectar(bytes, muestraTruncada = false)
@@ -75,3 +78,18 @@ fun leerTexto(entrada: InputStream, limites: Limites): ResultadoTexto {
 
 private fun fallo(codigo: CodigoError, detalle: String): ResultadoTexto =
     ResultadoTexto.Fallo(ResultadoLectura.Error(codigo, detalle))
+/**
+ * Ejecuta [bloque] sin dejar escapar fallos (R2): cualquier `Exception` es `DANADO`; `OutOfMemoryError` y
+ * `StackOverflowError` son `LIMITE_EXCEDIDO`. Solo se propaga [CancellationException].
+ */
+internal inline fun protegido(bloque: () -> ResultadoLectura): ResultadoLectura = try {
+    bloque()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    ResultadoLectura.Error(CodigoError.DANADO, "fallo inesperado al leer")
+} catch (e: OutOfMemoryError) {
+    ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "memoria insuficiente")
+} catch (e: StackOverflowError) {
+    ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "anidamiento demasiado profundo")
+}
