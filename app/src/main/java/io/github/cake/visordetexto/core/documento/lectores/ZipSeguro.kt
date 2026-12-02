@@ -26,6 +26,10 @@ internal inline fun protegido(bloque: () -> ResultadoLectura): ResultadoLectura 
         throw e
     } catch (e: Exception) {
         ResultadoLectura.Error(CodigoError.DANADO, "Archivo dañado: ${e.javaClass.simpleName}")
+    } catch (e: OutOfMemoryError) {
+        ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "El archivo necesita demasiada memoria")
+    } catch (e: StackOverflowError) {
+        ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "El archivo tiene un anidamiento excesivo")
     }
 
 /** Limita los bytes comprimidos que se consumen del flujo de entrada. No cierra el flujo original. */

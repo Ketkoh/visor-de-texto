@@ -23,17 +23,21 @@ internal object XmlSeguro {
     private const val F_DISALLOW_DOCTYPE = "http://apache.org/xml/features/disallow-doctype-decl"
     private const val MAX_PROLOGO = 64 * 1024
 
-    private val fabrica: SAXParserFactory by lazy {
+    /** Solo para pruebas: `false` desactiva el feature del parser para probar el escaneo por sí solo. */
+    @Volatile
+    internal var usarFeatureDoctype = true
+
+    private fun crearFabrica(): SAXParserFactory {
         val f = SAXParserFactory.newInstance()
         f.isNamespaceAware = true
         intentar { f.isValidating = false }
-        intentar { f.setFeature(F_DISALLOW_DOCTYPE, true) }
+        if (usarFeatureDoctype) intentar { f.setFeature(F_DISALLOW_DOCTYPE, true) }
         intentar { f.setFeature("http://xml.org/sax/features/external-general-entities", false) }
         intentar { f.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         intentar { f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         intentar { f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
         intentar { f.isXIncludeAware = false }
-        f
+        return f
     }
 
     private inline fun intentar(accion: () -> Unit) {
@@ -63,8 +67,8 @@ internal object XmlSeguro {
             throw ErrorLectura(CodigoError.DANADO, "El XML contiene DOCTYPE, que no se admite")
         }
         try {
-            val lector = fabrica.newSAXParser().xmlReader
-            intentar { lector.setFeature(F_DISALLOW_DOCTYPE, true) }
+            val lector = crearFabrica().newSAXParser().xmlReader
+            if (usarFeatureDoctype) intentar { lector.setFeature(F_DISALLOW_DOCTYPE, true) }
             lector.entityResolver = resolutorQueFalla
             lector.errorHandler = manejadorErrores
             lector.contentHandler = manejador
@@ -79,12 +83,16 @@ internal object XmlSeguro {
     }
 
     /**
-     * Busca `<!DOCTYPE` en el prólogo (antes del elemento raíz). Se hace siempre, además del
-     * feature del parser, porque algunos parsers no lo soportan.
+     * Devuelve `true` (rechazar) si el prólogo (antes del elemento raíz) contiene `<!DOCTYPE` o si no
+     * se cierra dentro de [MAX_PROLOGO] (PI o comentario sin terminar, demasiado relleno). Falla cerrado.
+     * Se hace siempre, además del feature del parser, porque algunos parsers no lo soportan.
      */
     internal fun tieneDoctype(bytes: ByteArray): Boolean {
         val n = minOf(bytes.size, MAX_PROLOGO)
         val texto: String = when {
+            // BOM UTF-8 (EF BB BF): se salta; el resto es ASCII compatible.
+            n >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                String(bytes, 3, n - 3, Charsets.UTF_8)
             n >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
                 String(bytes, 0, n, Charsets.UTF_16BE)
             n >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
@@ -103,11 +111,11 @@ internal object XmlSeguro {
                 i++
             } else if (texto.startsWith("<?", i)) {
                 val f = texto.indexOf("?>", i + 2)
-                if (f < 0) return false
+                if (f < 0) return true // Falla cerrado: PI sin cerrar.
                 i = f + 2
             } else if (texto.startsWith("<!--", i)) {
                 val f = texto.indexOf("-->", i + 4)
-                if (f < 0) return false
+                if (f < 0) return true // Falla cerrado: comentario sin cerrar.
                 i = f + 3
             } else if (texto.startsWith("<!DOCTYPE", i, ignoreCase = true)) {
                 return true
@@ -115,7 +123,8 @@ internal object XmlSeguro {
                 return false // Primer elemento: ya no puede haber DOCTYPE.
             }
         }
-        return false
+        // Se agotó el texto examinado sin llegar al elemento raíz: si había más bytes, falla cerrado.
+        return bytes.size > MAX_PROLOGO
     }
 
     /** Nombre local de un elemento, aun si el parser no lo rellena. */

@@ -97,6 +97,73 @@ class SeguridadLectoresTest {
         assertTrue(XmlSeguro.tieneDoctype(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + utf16.drop(2).toByteArray()))
     }
 
+    private val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+    @Test
+    fun K14_xmlSeguro_bomUtf8ConDoctype_detectado() {
+        assertTrue(XmlSeguro.tieneDoctype(bom + "<!DOCTYPE a><a/>".toByteArray()))
+        assertTrue(XmlSeguro.tieneDoctype(bom + "<?xml version=\"1.0\"?><!DOCTYPE a><a/>".toByteArray()))
+        assertFalse(XmlSeguro.tieneDoctype(bom + "<?xml version=\"1.0\"?><a/>".toByteArray()))
+    }
+
+    private fun docxBomDoctype(marcador: File): ByteArray {
+        val xml = "<?xml version=\"1.0\"?><!DOCTYPE d [<!ENTITY x SYSTEM \"${marcador.toURI()}\">]>" +
+            "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" +
+            "<w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>"
+        return ApoyoK14.zip(listOf("word/document.xml" to bom + xml.toByteArray()))
+    }
+
+    @Test
+    fun K14_docx_bomUtf8DoctypeEntidadExterna_danado() {
+        val marcador = File.createTempFile("k14", ".txt")
+        try {
+            marcador.writeText("MARCADOR_SECRETO_K14")
+            val r = docx.leer(flujo(docxBomDoctype(marcador)))
+            assertEquals(CodigoError.DANADO, codigo(r))
+            assertFalse(r.toString().contains("MARCADOR_SECRETO_K14"))
+        } finally {
+            marcador.delete()
+        }
+    }
+
+    @Test
+    fun K14_docx_bomUtf8DoctypeEntidadExterna_danadoAunSinFeatureDelParser() {
+        val marcador = File.createTempFile("k14", ".txt")
+        XmlSeguro.usarFeatureDoctype = false
+        try {
+            marcador.writeText("MARCADOR_SECRETO_K14")
+            val r = docx.leer(flujo(docxBomDoctype(marcador)))
+            assertEquals(CodigoError.DANADO, codigo(r))
+            assertTrue((r as ResultadoLectura.Error).detalle.contains("DOCTYPE"))
+            assertFalse(r.toString().contains("MARCADOR_SECRETO_K14"))
+        } finally {
+            XmlSeguro.usarFeatureDoctype = true
+            marcador.delete()
+        }
+    }
+
+    @Test
+    fun K14_xmlSeguro_prologoQueNoCierra_fallaCerrado() {
+        val comentarioLargo = "<!--" + "x".repeat(70 * 1024) + "--><!DOCTYPE a><a/>"
+        assertTrue(XmlSeguro.tieneDoctype(comentarioLargo.toByteArray()))
+        assertTrue(XmlSeguro.tieneDoctype("<?pi sin cerrar <!DOCTYPE a><a/>".toByteArray()))
+        assertTrue(XmlSeguro.tieneDoctype("<!-- sin cerrar <!DOCTYPE a><a/>".toByteArray()))
+        assertTrue(XmlSeguro.tieneDoctype((" ".repeat(70 * 1024) + "<a/>").toByteArray()))
+        val bytes = ApoyoK14.zip(listOf("word/document.xml" to comentarioLargo.toByteArray()))
+        assertEquals(CodigoError.DANADO, codigo(docx.leer(flujo(bytes))))
+        val sinCerrar = ApoyoK14.zip(listOf("word/document.xml" to "<?pi sin cerrar".toByteArray()))
+        assertEquals(CodigoError.DANADO, codigo(docx.leer(flujo(sinCerrar))))
+    }
+
+    @Test
+    fun K14_docx_comentarioCortoEnPrologo_siguiendoFuncionando() {
+        val xml = "<?xml version=\"1.0\"?><!-- hola --><w:document " +
+            "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" +
+            "<w:p><w:r><w:t>ok</w:t></w:r></w:p></w:body></w:document>"
+        val r = docx.leer(flujo(ApoyoK14.zip(listOf("word/document.xml" to (bom + xml.toByteArray())))))
+        assertEquals(1, ApoyoK14.exito(r).bloques.size)
+    }
+
     @Test
     fun K14_zipBomb_superaMaxBytesDescomprimidos_limiteExcedido() {
         val grande = ByteArray(1_000_000)
