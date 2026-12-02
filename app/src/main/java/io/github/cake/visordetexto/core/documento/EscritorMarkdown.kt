@@ -6,6 +6,11 @@ import java.io.OutputStream
  * Escritor de Markdown (CommonMark con tablas estilo GFM): UTF-8 sin BOM y saltos `\n`.
  *
  * Cada bloque se escribe seguido de una línea en blanco. No cierra la salida.
+ *
+ * Limitación conocida: la cursiva y la negrita de tramos vecinos pegadas a una palabra no siempre
+ * se interpretan. Con `**a**` + `_b_` + `c` se escribe `**a**_b_c`, y con `x` + `_b_` + `**a**`
+ * se escribe `x_b_**a**`; en ambos casos CommonMark deja los guiones bajos como texto literal
+ * (no abre ni cierra cursiva dentro de una palabra). No se corrige en esta tarjeta.
  */
 class EscritorMarkdown : EscritorDocumento {
     override val formato: FormatoDocumento = FormatoDocumento.MD
@@ -91,7 +96,7 @@ class EscritorMarkdown : EscritorDocumento {
     private val inicioNumerado = Regex("^(\\d{1,9})([.)])")
 
     private fun escaparInicios(s: String): String = s.split('\n').joinToString("\n") { linea ->
-        val l = linea.trimStart(' ', '\t')
+        val l = linea.trim(' ', '\t')
         when {
             l.isEmpty() -> l
             l[0] in "-+=" -> "\\$l"
@@ -108,7 +113,13 @@ class EscritorMarkdown : EscritorDocumento {
         val inicio = t.texto.takeWhile { it.isWhitespace() }
         val fin = t.texto.takeLastWhile { it.isWhitespace() }
         val nucleo = t.texto.trim()
-        var s = if (t.monoespaciado) codigoEnLinea(nucleo, enTabla) else escapar(nucleo, enTabla)
+        // En código en línea los saltos pasan a espacio (CommonMark hace lo mismo al mostrarlos);
+        // así ninguna línea interna empieza con un marcador y no hace falta escaparlo.
+        var s = if (t.monoespaciado) {
+            codigoEnLinea(nucleo.replace('\n', ' '), enTabla)
+        } else {
+            escapar(nucleo, enTabla)
+        }
         // Cursiva pegada a una negrita vecina: se usa `_` para que `**a**` y `_b_` no se mezclen.
         val vecinaNegrita = lista.getOrNull(i - 1)?.negrita == true || lista.getOrNull(i + 1)?.negrita == true
         val delimCursiva = if (!t.negrita && vecinaNegrita) "_" else "*"

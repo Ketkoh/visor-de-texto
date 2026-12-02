@@ -145,14 +145,45 @@ class EscritorMarkdownTest {
 
     @Test
     fun K03_md_C1_marcadoresDeBloqueNoCambianElTipo() {
-        val casos = listOf("1. Hola", "1) Hola", "- a", "+ a", "* a", "---", "a\n===", "    código", "> cita", "# no título", "\t- a")
-        for (caso in casos) {
-            val h = htmlDe(doc(parrafo(caso)))
-            assertEquals("un solo <p> para [$caso]: $h", 1, Regex("<p>").findAll(h).count())
-            for (etiqueta in listOf("<ol", "<ul", "<hr", "<h1", "<h2", "<pre", "<blockquote")) {
-                assertFalse("[$caso] produjo $etiqueta: $h", h.contains(etiqueta))
-            }
+        val casos = mapOf(
+            "1. Hola" to "<p>1. Hola</p>\n",
+            "1) Hola" to "<p>1) Hola</p>\n",
+            "- a" to "<p>- a</p>\n",
+            "+ a" to "<p>+ a</p>\n",
+            "* a" to "<p>* a</p>\n",
+            "---" to "<p>---</p>\n",
+            "a\n===" to "<p>a\n===</p>\n",
+            "    código" to "<p>código</p>\n",
+            "> cita" to "<p>&gt; cita</p>\n",
+            "# no título" to "<p># no título</p>\n",
+            "\t- a" to "<p>- a</p>\n",
+        )
+        for ((caso, esperado) in casos) {
+            assertEquals("caso [$caso]", esperado, htmlDe(doc(parrafo(caso))))
         }
+    }
+
+    @Test
+    fun K03_md_D1_codigoEnLineaNoSeEscapaPorLineas() {
+        val d = doc(Parrafo(listOf(Tramo("x\n- y", monoespaciado = true))))
+        assertEquals("<p><code>x - y</code></p>\n", htmlDe(d))
+    }
+
+    @Test
+    fun K03_md_D2_espaciosFinalesNoGeneranSaltoDuro() {
+        val h = htmlDe(doc(parrafo("a  \nb")))
+        assertFalse(h, h.contains("<br"))
+        assertEquals("<p>a\nb</p>\n", h)
+    }
+
+    @Test
+    fun K03_md_limitacionConocida_estilosPegadosEnPalabra() {
+        val a = doc(Parrafo(listOf(Tramo("a", negrita = true), Tramo("b", cursiva = true), t("c"))))
+        assertEquals("**a**_b_c\n\n", escribirMd(a))
+        assertEquals("<p><strong>a</strong>_b_c</p>\n", htmlDe(a))
+        val b = doc(Parrafo(listOf(t("x"), Tramo("b", cursiva = true), Tramo("a", negrita = true))))
+        assertEquals("x_b_**a**\n\n", escribirMd(b))
+        assertEquals("<p>x_b_<strong>a</strong></p>\n", htmlDe(b))
     }
 
     @Test
