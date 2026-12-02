@@ -21,7 +21,28 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 - Reglas: el manifest no declara permisos y tiene `allowBackup="false"`; `core/` no importa android.*; minSdk 24; Java 11.
 - Cambios locales sin commit: este archivo (movido de la raíz a docs/), docs/K-03.md y `.claude/agents/`.
 
-## Estado por tarjeta (lo hecho)
+## Avance 02-12 (D1 y D2 adelantados): ramas locales, SIN push ni PR todavía
+Verificación del coordinador en cada rama: suite completa ejecutada por él, diff leído y revisor con veredicto por criterio. Nada cuenta como hecho hasta que exista el PR con CI verde.
+
+| Tarjeta | Rama @ commit | Pruebas (total / saltadas / fallos) | Revisión | Pendiente |
+|---|---|---|---|---|
+| K-40 | k-40-coordinacion | solo docs | — | PR |
+| K-16r | k-16r-regresion-cafe @ 7738ab1 | 173 / 11 / 0 | APROBAR | PR |
+| K-03 | k-03-modelo-bloques @ 31e8749 | 234 / 11 / 0 | APROBAR (Opus, 2 rondas) | PR |
+| K-13 | k-13-visor-pdf @ f2188fa | 188 / 11 / 0 | APROBAR; correcciones verificadas por el coordinador | PR + prueba instrumentada en emulador |
+| K-14 | k-14-docx-odt @ 6dca422 | 254 / 11 / 0 | CAMBIOS REQUERIDOS (XXE con BOM UTF-8) → corregido y verificado | PR + prueba instrumentada |
+| K-41 | k-41-csv-json-md @ 07e7c92 (incluye K-14) | 297 / 11 / 0 | APROBAR + correcciones | PR después de K-14 |
+
+**Orden de fusión:** K-40 → K-16r → K-03 → K-13 → K-14 → K-41.
+
+**Incidente:** K-14 y K-41 declararon el mismo `protegido` en el mismo paquete; habría roto main al fusionar. Se resolvió integrando K-14 en K-41.
+**Regla nueva:** si dos tarjetas en paralelo escriben en el mismo paquete, el encargo fija los nombres compartidos y la segunda rama parte de la primera.
+
+**Pendientes conocidos para K-44:**
+- MD de más de 1 MB → texto plano (5 MB tardan unos 3 s en analizarse).
+- El aviso de fidelidad de Word a PDF.
+
+## Estado por tarjeta (antes del cambio de alcance)
 | Tarjeta | Estado verificado en main | Evidencia / pendientes |
 |---|---|---|
 | K-01, K-02, K-04a, K-08, K-33, K-34 | En main | Informes N1. K-04a sin revisión N2. |
