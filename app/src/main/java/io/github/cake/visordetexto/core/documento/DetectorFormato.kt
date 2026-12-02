@@ -43,12 +43,16 @@ private fun ByteArray.empiezaCon(prefijo: ByteArray): Boolean {
     return true
 }
 
-private fun formatoPorMime(mime: String?): FormatoDocumento? {
-    if (mime == null) return null
-    val limpio = mime.substringBefore(';').trim().lowercase()
+private val MIME_GENERICOS = setOf("text/plain", "application/octet-stream")
+
+private fun mimeLimpio(mime: String?): String? = mime?.substringBefore(';')?.trim()?.lowercase()
+
+/** MIME específico: reconocido y distinto de los genéricos (`text/plain`, `application/octet-stream`). */
+private fun formatoPorMimeEspecifico(mime: String?): FormatoDocumento? {
+    val limpio = mimeLimpio(mime) ?: return null
+    if (limpio in MIME_GENERICOS) return null
     return MIME_A_FORMATO[limpio]
 }
-
 private fun formatoPorExtension(nombre: String?): FormatoDocumento? {
     if (nombre == null) return null
     val archivo = nombre.substringAfterLast('/').substringAfterLast('\\')
@@ -59,11 +63,12 @@ private fun formatoPorExtension(nombre: String?): FormatoDocumento? {
 /**
  * Detecta el formato de un archivo (regla R5).
  *
- * Orden: primero la firma de bytes (`%PDF-`, `{\rtf`, `PK\u0003\u0004` y BOM), luego el
- * [mime] y por último la extensión de [nombre]. Una firma PDF o RTF gana siempre sobre el
- * nombre y el MIME. Para un ZIP solo se aceptan DOCX u ODT, y los decide el MIME o la extensión
- * (distinguirlos dentro del ZIP es trabajo de K-14). Con BOM el contenido es texto: si ni el
- * MIME ni la extensión indican un formato de texto, se devuelve [FormatoDocumento.TXT].
+ * Orden: (1) firma de bytes (`%PDF-`, `{\rtf`, `PK\u0003\u0004` y BOM); (2) MIME específico;
+ * (3) extensión de [nombre]; (4) MIME genérico: `text/plain` da TXT, y `application/octet-stream`
+ * o `null` dan TXT solo si hay BOM. Una firma PDF o RTF gana siempre. Para un ZIP solo se aceptan
+ * DOCX u ODT, que deciden el MIME específico o la extensión (distinguirlos dentro del ZIP es
+ * trabajo de K-14). Con BOM el contenido es texto, así que ni el MIME ni la extensión pueden
+ * indicar un formato binario.
  *
  * @param nombre nombre del archivo, o `null` si no se conoce.
  * @param mime tipo MIME, o `null` si no se conoce.
@@ -74,7 +79,7 @@ fun detectarFormato(nombre: String?, mime: String?, cabecera: ByteArray): Format
     if (cabecera.empiezaCon(FIRMA_PDF)) return FormatoDocumento.PDF
     if (cabecera.empiezaCon(FIRMA_RTF)) return FormatoDocumento.RTF
 
-    val porMime = formatoPorMime(mime)
+    val porMime = formatoPorMimeEspecifico(mime)
     val porExtension = formatoPorExtension(nombre)
 
     if (cabecera.empiezaCon(FIRMA_ZIP)) {
@@ -86,16 +91,15 @@ fun detectarFormato(nombre: String?, mime: String?, cabecera: ByteArray): Format
         }
     }
 
-    val textoBinario = setOf(
+    val binarios = setOf(
         FormatoDocumento.PDF, FormatoDocumento.RTF, FormatoDocumento.DOCX, FormatoDocumento.ODT,
     )
     val hayBom = cabecera.empiezaCon(BOM_UTF8) ||
         cabecera.empiezaCon(BOM_UTF16_LE) ||
         cabecera.empiezaCon(BOM_UTF16_BE)
-    if (hayBom) {
-        return listOf(porMime, porExtension).firstOrNull { it != null && it !in textoBinario }
-            ?: FormatoDocumento.TXT
-    }
-
-    return porMime ?: porExtension
+    val especifico = listOf(porMime, porExtension)
+        .firstOrNull { it != null && !(hayBom && it in binarios) }
+    if (especifico != null) return especifico
+    if (hayBom || mimeLimpio(mime) == "text/plain") return FormatoDocumento.TXT
+    return null
 }

@@ -6,6 +6,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.commonmark.parser.Parser
+import org.commonmark.renderer.html.HtmlRenderer
 import java.io.ByteArrayOutputStream
 
 class EscritorMarkdownTest {
@@ -134,6 +136,100 @@ class EscritorMarkdownTest {
         // A11: UTF-8 sin BOM y solo \n.
         assertFalse(obtenido.size >= 3 && obtenido[0] == 0xEF.toByte() && obtenido[1] == 0xBB.toByte())
         assertFalse(obtenido.contains(0x0D.toByte()))
+    }
+
+    private fun html(md: String): String =
+        HtmlRenderer.builder().build().render(Parser.builder().build().parse(md))
+
+    private fun htmlDe(d: Documento): String = html(escribirMd(d))
+
+    @Test
+    fun K03_md_C1_marcadoresDeBloqueNoCambianElTipo() {
+        val casos = listOf("1. Hola", "1) Hola", "- a", "+ a", "* a", "---", "a\n===", "    código", "> cita", "# no título", "\t- a")
+        for (caso in casos) {
+            val h = htmlDe(doc(parrafo(caso)))
+            assertEquals("un solo <p> para [$caso]: $h", 1, Regex("<p>").findAll(h).count())
+            for (etiqueta in listOf("<ol", "<ul", "<hr", "<h1", "<h2", "<pre", "<blockquote")) {
+                assertFalse("[$caso] produjo $etiqueta: $h", h.contains(etiqueta))
+            }
+        }
+    }
+
+    @Test
+    fun K03_md_C1_quitaEspaciosInicialesDeCadaLinea() {
+        assertEquals("a\n\\- b\n\n", escribirMd(doc(parrafo("a\n   - b"))))
+        assertEquals("1\\. x\n\n", escribirMd(doc(parrafo("  1. x"))))
+        assertEquals("1\\) x\n\n", escribirMd(doc(parrafo("1) x"))))
+    }
+
+    @Test
+    fun K03_md_C1_tambienEnCeldas() {
+        val s = escribirMd(doc(Tabla(listOf(listOf(Celda(listOf(t("- a"))))), true)))
+        assertTrue(s, s.startsWith("| \\- a |\n"))
+    }
+
+    @Test
+    fun K03_md_C2_espaciosDeBordeFueraDeLosDelimitadores() {
+        val md = escribirMd(doc(Parrafo(listOf(t("x"), Tramo(" negrita ", negrita = true), t("y")))))
+        assertEquals("x **negrita** y\n\n", md)
+        assertTrue(html(md).contains("x <strong>negrita</strong> y"))
+    }
+
+    @Test
+    fun K03_md_C2_tramoSoloEspaciosSinEstilo() {
+        assertEquals("a b\n\n", escribirMd(doc(Parrafo(listOf(t("a"), Tramo(" ", negrita = true), t("b"))))))
+    }
+
+    @Test
+    fun K03_md_C2_fusionaTramosConIgualEstilo() {
+        val d = doc(Parrafo(listOf(Tramo("a", negrita = true), Tramo("b", negrita = true))))
+        assertEquals("**ab**\n\n", escribirMd(d))
+    }
+
+    @Test
+    fun K03_md_C2_negritaSeguidaDeCursiva() {
+        val d = doc(Parrafo(listOf(Tramo("a", negrita = true), Tramo("b", cursiva = true))))
+        val h = htmlDe(d)
+        assertTrue(h, h.contains("<strong>a</strong><em>b</em>"))
+        val d2 = doc(Parrafo(listOf(Tramo("a", cursiva = true), Tramo("b", negrita = true))))
+        assertTrue(htmlDe(d2).contains("<em>a</em><strong>b</strong>"))
+    }
+
+    @Test
+    fun K03_md_C3_encabezadoConSaltoDeLinea() {
+        val h = htmlDe(doc(Encabezado(1, listOf(t("uno\ndos")))))
+        assertEquals(1, Regex("<h1>").findAll(h).count())
+        assertTrue(h, h.contains("uno dos"))
+    }
+
+    @Test
+    fun K03_md_C4_dosListasSeparadas() {
+        val l = Lista(false, listOf(elemento("a")))
+        val md = escribirMd(doc(l, Lista(false, listOf(elemento("b")))))
+        assertTrue(md, md.contains("<!-- -->"))
+        assertEquals(2, Regex("<ul>").findAll(html(md)).count())
+    }
+
+    @Test
+    fun K03_md_C4_dosListasSeguidasDentroDeUnElemento() {
+        val interior = ElementoLista(
+            listOf(parrafo("p"), Lista(false, listOf(elemento("a"))), Lista(false, listOf(elemento("b")))),
+        )
+        val h = htmlDe(doc(Lista(false, listOf(interior))))
+        assertEquals(h, 3, Regex("<ul>").findAll(h).count())
+    }
+
+    @Test
+    fun K03_md_C5_ampersandYVirgulillaLiterales() {
+        assertTrue(htmlDe(doc(parrafo("a &amp; b"))).contains("a &amp;amp; b"))
+        assertTrue(htmlDe(doc(parrafo("~~x~~"))).contains("~~x~~"))
+    }
+
+    @Test
+    fun K03_md_C5_destinoDeEnlace() {
+        val d = doc(Parrafo(listOf(Tramo("e", enlace = "https://x.org/a(b) c<d>"))))
+        val h = htmlDe(d)
+        assertTrue(h, h.contains("<a href=\"https://x.org/a(b)%20c%3Cd%3E\">e</a>"))
     }
 
     @Test

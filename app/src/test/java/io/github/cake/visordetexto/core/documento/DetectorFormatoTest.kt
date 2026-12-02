@@ -95,6 +95,32 @@ class DetectorFormatoTest {
     }
 
     @Test
+    fun K03_detectar_C6_mimeGenericoPierdeContraLaExtension() {
+        assertEquals(FormatoDocumento.MD, detectarFormato("notas.md", "text/plain", b("hola")))
+        assertEquals(FormatoDocumento.CSV, detectarFormato("datos.csv", "text/plain", b("a,b")))
+        assertEquals(FormatoDocumento.JSON, detectarFormato("x.json", "application/octet-stream", b("{}")))
+    }
+
+    @Test
+    fun K03_detectar_C6_mimeEspecificoGanaALaExtension() {
+        assertEquals(FormatoDocumento.MD, detectarFormato("x.txt", "text/markdown", b("hola")))
+    }
+
+    @Test
+    fun K03_detectar_C6_firmaGanaAlNombreMd() {
+        assertEquals(FormatoDocumento.PDF, detectarFormato("x.md", null, b("%PDF-1.5")))
+    }
+
+    @Test
+    fun K03_detectar_C6_genericoSinExtensionDaTxtSoloSiEsTextoOBom() {
+        assertEquals(FormatoDocumento.TXT, detectarFormato("sin", "text/plain", b("hola")))
+        assertNull(detectarFormato("sin", "application/octet-stream", b("hola")))
+        assertNull(detectarFormato(null, null, b("hola")))
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 0x61)
+        assertEquals(FormatoDocumento.TXT, detectarFormato(null, "application/octet-stream", bom))
+    }
+
+    @Test
     fun K03_detectar_cabeceraCortaNoRompe() {
         assertEquals(FormatoDocumento.TXT, detectarFormato("a.txt", null, b("%PD")))
         assertNull(detectarFormato(null, null, byteArrayOf(0x50, 0x4B)))
