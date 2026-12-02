@@ -1,0 +1,90 @@
+# COORDINACION.md: estado del proyecto (corte 02-12-2026, auditado; alcance nuevo)
+
+Fuente: auditoría del coordinador sobre el repo (git log, ramas, refs de PR, código en main y `./gradlew test`). Lo que no se pudo comprobar en el repo se marca con su nivel de evidencia (N0 palabra, N1 pruebas en texto, N2 revisión por otra IA).
+
+## CAMBIO DE ALCANCE (02-12-2026, decisión de Camilo por exigencia del profesor)
+Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **lector y convertidor de formatos comunes**.
+- **Lectura:** TXT, MD, HTML, CSV, JSON, RTF, DOCX, ODT y PDF (este último renderizado con PdfRenderer).
+- **Conversión:** DOCX, ODT, RTF y HTML a TXT o MD. Word (DOCX) a PDF con formato básico mediante PdfDocument.
+- **PDF a TXT:** solo si Camilo aprueba una librería. La extracción de texto de PDF es opcional.
+- **Fidelidad:** Word a PDF no garantiza fidelidad visual. Debe decirse en la interfaz y en el informe.
+- **Reglas que se mantienen:** sin permisos de INTERNET ni de almacenamiento (abrir y guardar con SAF: `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`); el original nunca se modifica; `core/` sin android.*.
+- **Arquitectura:** modelo intermedio de bloques en `core` (K-03, especificada en docs/K-03.md).
+- **Plazo:** 03-12 al 08-12 (6 días). **Plan, tarjetas, librerías y agentes APROBADOS por Camilo el 02-12-2026.**
+- **Dependencia aprobada:** `org.commonmark:commonmark:0.33.0` (BSD-2-Clause), solo para K-41. No aprobadas: jsoup, PdfBox-Android y Apache POI.
+- **Sigue pendiente de decisión:** espresso 3.7.0, que el PR #4 subió sin aprobación.
+
+## Auditoría 02-12-2026
+- main = `fc20179`. PR #1 a #14: los 14 están fusionados en main. No hay PR abiertos con código pendiente. Sin cambios en el remoto desde la mañana.
+- No verificado: estado del CI de cada PR (falta `gh` en esta máquina).
+- Pruebas: `.\gradlew.bat clean testDebugUnitTest --no-daemon --rerun-tasks --no-build-cache` → BUILD SUCCESSFUL. **170 pruebas: 159 ejecutadas, 0 fallos, 11 saltadas** (dependen del corpus externo VISOR_CORPUS).
+- Reglas: el manifest no declara permisos y tiene `allowBackup="false"`; `core/` no importa android.*; minSdk 24; Java 11.
+- Cambios locales sin commit: este archivo (movido de la raíz a docs/), docs/K-03.md y `.claude/agents/`.
+
+## Estado por tarjeta (lo hecho)
+| Tarjeta | Estado verificado en main | Evidencia / pendientes |
+|---|---|---|
+| K-01, K-02, K-04a, K-08, K-33, K-34 | En main | Informes N1. K-04a sin revisión N2. |
+| K-04c | En main (PR #1) | N1. |
+| K-04b | En main (PR #4) | espresso 3.5.1 → 3.7.0 sin aprobación registrada (solo androidTest). Falta la medición de PSS. |
+| K-05 + K-05b | En main (PR #2, #6) | Falta la nota de K-05b en docs/K-05.md. |
+| K-09 + K-09b | En main (PR #3, #11) | Deberá ampliarse si se aprueban librerías (K-09c). |
+| K-15 + K-15b | En main (PR #8, #12) | El código pasa `muestraTruncada`. Falta la prueba con `43 61 66 E9` (K-16r). |
+| K-18 | En main (PR #9) | 75 pruebas. Sin cambios en core/ existente ni en Gradle. |
+| K-17a, K-17b | En main (PR #7, #10) | Sin informe escrito. |
+| Integración de búsqueda | En main (PR #14 "Emergencia") | Sin pruebas, sin informe y sin revisión. |
+| K-35 | En main (PR #13) | N1 manual. Pendientes: TalkBack y el ícono monocromático. |
+
+## Núcleo (7 RF), contado con evidencia
+- 4 de 7 con evidencia: RF-13, RF-04, RF-09, RF-20.
+- En la app sin evidencia suficiente: RF-16 y RF-07.
+- RF-05 sin empezar. **Propuesta: recortarlo** (ver el plan).
+
+## Librerías: propuesta para aprobación (fuentes oficiales, consultadas el 02-12-2026)
+| Librería | Uso | Licencia | Tamaño | Android | Recomendación |
+|---|---|---|---|---|---|
+| Ninguna (JDK: `java.util.zip` + SAX `javax.xml`) | DOCX, ODT | — | 0 | Sí | **Usar.** DOCX y ODT son ZIP + XML. Rechazar DOCTYPE (riesgo XXE), aplicar límites de ZIP (zip bomb). La paridad entre el parser de Android y el del JDK se comprueba con una prueba en dispositivo. |
+| Ninguna (parser propio) | CSV, JSON, RTF, HTML básico | — | 0 | Sí | **Usar.** CSV RFC 4180, JSON solo para formatear, RTF solo texto y estilos básicos, HTML con un tokenizador tolerante. |
+| PdfRenderer / PdfDocument (framework) | Ver PDF / generar PDF | parte de Android | 0 | API 21 / API 19 | **Usar.** PdfRenderer: descriptor buscable; con contraseña lanza SecurityException. |
+| commonmark-java 0.33.0 | Leer MD con formato | BSD-2-Clause | 217 KiB, sin dependencias | minSdk 24, Java 11 | **Aprobar (opcional).** Sin ella, MD se muestra como texto plano. |
+| jsoup 1.24.1 | HTML robusto | MIT | 581 KiB, sin dependencias | Requiere desugaring de NIO | **No por ahora.** El desugaring agrega `desugar_jdk_libs` y cambia el build. Parser propio primero. |
+| PdfBox-Android 2.0.27.0 | PDF a TXT | Apache-2.0 | 3,1 MB + BouncyCastle 1.72 (3 artefactos) | "API 19+" | **No aprobar esta semana.** Última versión de 2023-01; manifest y PDFTextStripper no verificados (GitHub devolvió 503). |
+| Apache POI | DOCX | Apache-2.0 | grande | El FAQ no menciona Android; 6.x exige Java 17 | **Rechazar.** |
+
+## Tarjetas nuevas propuestas (archivos sin superposición, salvo K-44)
+| ID | Contenido | Archivos | Depende de |
+|---|---|---|---|
+| K-03 | Modelo de bloques + EscritorTxt + EscritorMarkdown + detectarFormato | core/documento/* | — |
+| K-16r | Prueba de regresión `43 61 66 E9` | DetectorTipoCodificacionTest.kt | — |
+| K-41 | Lectores CSV, JSON y MD a bloques | core/documento/lectores/{Csv,Json,Md}* | K-03 |
+| K-14 | Lectores DOCX y ODT (ZIP + SAX, límites, rechazo de DOCTYPE) | core/documento/lectores/{Docx,Odt,ZipSeguro}* | K-03 |
+| K-13 | Visor PDF con PdfRenderer (pantalla propia, sin tocar MainActivity) | ui/VisorPdf.kt, android/RenderizadorPdf.kt | — |
+| K-42 | Lector HTML (tokenizador propio) | core/documento/lectores/Html* | K-03 |
+| K-43 | Lector RTF | core/documento/lectores/Rtf* | K-03 |
+| K-45 | DOCX a PDF con PdfDocument + aviso de fidelidad | android/GeneradorPdf.kt | K-03 |
+| K-44 | Integración: abrir según tipo, vista de bloques, menú Convertir, guardar con SAF | MainActivity.kt, VisorViewModel.kt, ui/VistaBloques.kt | K-03, K-13, K-41, K-14 |
+| K-40 | Documentos (nota K-05b, espresso, este archivo) | docs/ | — (la hace el coordinador) |
+
+## Regla de evidencia para toda tarjeta
+- Rama propia y PR a main con CI verde.
+- Pruebas con el ID de la tarjeta.
+- Informe del implementador con el conteo de pruebas.
+- Veredicto del revisor por criterio.
+- Verificación del coordinador: ejecuta las pruebas y lee el diff.
+- Parte humana con captura si toca la UI.
+- Sin todo esto, la tarjeta no se marca como hecha.
+
+## Plan 03-12 → 08-12 (APROBADO 02-12; D1 se adelanta al 02-12)
+Ver la respuesta del coordinador del 02-12 para el detalle y las cifras. Resumen:
+- **D1, 03-12:** K-03 + K-16r. Parte humana: medir PSS y probar la búsqueda.
+- **D2, 04-12:** K-41, K-14 y K-13 (3 agentes en paralelo).
+- **D3, 05-12:** K-42 y K-45. Correcciones de D2.
+- **D4, 06-12:** K-44 (un solo agente; MainActivity). K-43 si va en tiempo.
+- **D5, 07-12:** correcciones y parte humana con el corpus de 9 formatos en el emulador y en el Redmi.
+- **D6, 08-12:** congelar: informe, capturas, K-09c y trazabilidad.
+- **Orden de recorte si hay retraso:** RF-05 (ya recortado) → K-43 RTF → K-42 HTML → ODT dentro de K-14.
+
+## Entorno
+- Camilo: Windows, PowerShell, GitHub Desktop (git fuera del PATH) y emulador Medium Phone API 37. El corpus está fuera del repo.
+- Kevin: Redmi Note 15 Pro+ (API 36).
+- Agentes: `.claude/agents/implementador.md` (Sonnet) y `.claude/agents/revisor.md` (Sonnet; Opus para K-03 y K-44). Aprobados el 02-12.
