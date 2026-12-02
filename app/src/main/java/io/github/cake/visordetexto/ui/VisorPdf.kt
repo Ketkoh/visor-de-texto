@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import io.github.cake.visordetexto.EstadoPdf
 import io.github.cake.visordetexto.VisorPdfViewModel
 import io.github.cake.visordetexto.core.pdf.ErrorPdf
+import kotlinx.coroutines.CancellationException
 
 /** Texto en español para cada error de PDF. Sin promesas de seguridad. */
 fun mensajeErrorPdf(error: ErrorPdf): String = when (error) {
@@ -101,10 +102,33 @@ private fun ListaPaginas(viewModel: VisorPdfViewModel, total: Int) {
 @Composable
 private fun PaginaPdf(viewModel: VisorPdfViewModel, indice: Int, total: Int, anchoPx: Int) {
     var bitmap by remember(indice, anchoPx) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(indice, anchoPx) { bitmap = viewModel.pagina(indice, anchoPx) }
+    var fallo by remember(indice, anchoPx) { mutableStateOf(false) }
+    LaunchedEffect(indice, anchoPx) {
+        try {
+            bitmap = viewModel.pagina(indice, anchoPx)
+            fallo = bitmap == null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fallo = true
+        }
+    }
     val descripcion = "Página ${indice + 1} de $total"
     val b = bitmap
-    if (b == null || b.isRecycled) {
+    if (fallo) {
+        Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.707f)
+                .semantics { contentDescription = "No se pudo mostrar la página ${indice + 1} de $total" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("No se pudo mostrar esta página", textAlign = TextAlign.Center)
+            }
+        }
+    } else if (b == null || b.isRecycled) {
         // Marcador con proporción aproximada (A4) hasta que la página esté dibujada.
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,

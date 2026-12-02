@@ -13,6 +13,8 @@ import io.github.cake.visordetexto.core.pdf.ErrorPdf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,12 +57,17 @@ class VisorPdfViewModel(application: Application) : AndroidViewModel(application
         _estado.value = EstadoPdf.Cargando
         trabajo = viewModelScope.launch {
             try {
-                val pfd = withContext(Dispatchers.IO) {
+                // NonCancellable: si la cancelación llega al volver, el descriptor no se pierde.
+                val pfd = withContext(Dispatchers.IO + NonCancellable) {
                     getApplication<Application>().contentResolver.openFileDescriptor(uri, "r")
                 }
                 if (pfd == null) {
                     _estado.value = EstadoPdf.Error(ErrorPdf.DANADO)
                     return@launch
+                }
+                if (!isActive) {
+                    runCatching { pfd.close() }
+                    throw CancellationException("Cancelado tras abrir el descriptor")
                 }
                 when (val r = RenderizadorPdf.abrir(pfd)) {
                     is ResultadoPdf.Fallo -> _estado.value = EstadoPdf.Error(r.error)

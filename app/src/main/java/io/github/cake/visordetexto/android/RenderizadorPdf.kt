@@ -6,8 +6,12 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import io.github.cake.visordetexto.core.pdf.ErrorPdf
 import io.github.cake.visordetexto.core.pdf.tamanoBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,25 +57,37 @@ class RenderizadorPdf private constructor(
      */
     suspend fun renderizar(indice: Int, anchoPx: Int): Bitmap {
         if (indice !in 0 until paginas) throw IndexOutOfBoundsException("Página $indice de $paginas")
-        return withContext(dispatcher) {
-            mutex.withLock {
+        try {
+            return withContext(dispatcher) { renderizarBloqueado(indice, anchoPx) }
+        } finally {
+            // Se comprueba DESPUÉS de soltar el cerrojo (ver close()).
+            if (cerrado.get()) liberarSiLibre()
+        }
+    }
+
+    private suspend fun renderizarBloqueado(indice: Int, anchoPx: Int): Bitmap =
+        mutex.withLock {
                 try {
                     if (cerrado.get()) throw ExcepcionPdf(ErrorPdf.DANADO)
                     renderer.openPage(indice).use { page ->
                         val (w, h) = tamanoBitmap(page.width, page.height, anchoPx)
+                        // Se crea fuera del try que recicla: si falla aquí no hay nada que reciclar.
                         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        var listo = false
                         try {
                             // PdfRenderer dibuja con fondo transparente: se rellena de blanco antes.
                             bitmap.eraseColor(Color.WHITE)
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        } catch (e: Throwable) {
-                            bitmap.recycle()
-                            throw e
+                            listo = true
+                        } finally {
+                            if (!listo) bitmap.recycle()
                         }
                         bitmap
                     }
                 } catch (e: ExcepcionPdf) {
                     throw e
+                } catch (e: OutOfMemoryError) {
+                    throw ExcepcionPdf(ErrorPdf.DANADO, e)
                 } catch (e: SecurityException) {
                     throw ExcepcionPdf(ErrorPdf.CIFRADO, e)
                 } catch (e: IllegalArgumentException) {
@@ -83,19 +99,26 @@ class RenderizadorPdf private constructor(
                 } finally {
                     if (cerrado.get()) liberar()
                 }
-            }
         }
+
+    /**
+     * Idempotente. Si hay un dibujo en curso, la liberación la hace ese dibujo al terminar.
+     *
+     * Sin ventana: `cerrado` se fija ANTES de tryLock. Si tryLock falla, el dueño del cerrojo aún no
+     * lo ha soltado, y como `renderizar` relee `cerrado` DESPUÉS de soltarlo (y vuelve a intentar
+     * tryLock), verá true y liberará; si tryLock funciona, libera esta llamada.
+     */
+    override fun close() {
+        cerrado.set(true)
+        liberarSiLibre()
     }
 
-    /** Idempotente. Si hay un dibujo en curso, la liberación ocurre al terminar este. */
-    override fun close() {
-        if (cerrado.compareAndSet(false, true)) {
-            if (mutex.tryLock()) {
-                try {
-                    liberar()
-                } finally {
-                    mutex.unlock()
-                }
+    private fun liberarSiLibre() {
+        if (mutex.tryLock()) {
+            try {
+                liberar()
+            } finally {
+                mutex.unlock()
             }
         }
     }
@@ -120,21 +143,30 @@ class RenderizadorPdf private constructor(
         suspend fun abrir(
             descriptor: ParcelFileDescriptor,
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
-        ): ResultadoPdf = withContext(dispatcher) {
-            try {
-                val renderer = PdfRenderer(descriptor)
-                ResultadoPdf.Exito(RenderizadorPdf(descriptor, renderer, dispatcher))
-            } catch (e: Exception) {
-                runCatching { descriptor.close() }
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                ResultadoPdf.Fallo(
-                    when (e) {
-                        is SecurityException -> ErrorPdf.CIFRADO
-                        is IllegalArgumentException -> ErrorPdf.NO_BUSCABLE
-                        else -> ErrorPdf.DANADO
-                    },
-                )
+        ): ResultadoPdf {
+            // NonCancellable: si la cancelación llega al volver, el resultado no se pierde y se cierra abajo.
+            val resultado = withContext(dispatcher + NonCancellable) {
+                try {
+                    val renderer = PdfRenderer(descriptor)
+                    ResultadoPdf.Exito(RenderizadorPdf(descriptor, renderer, dispatcher))
+                } catch (e: Exception) {
+                    runCatching { descriptor.close() }
+                    ResultadoPdf.Fallo(
+                        when (e) {
+                            is SecurityException -> ErrorPdf.CIFRADO
+                            is IllegalArgumentException -> ErrorPdf.NO_BUSCABLE
+                            else -> ErrorPdf.DANADO
+                        },
+                    )
+                }
             }
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (e: CancellationException) {
+                if (resultado is ResultadoPdf.Exito) resultado.renderizador.close()
+                throw e
+            }
+            return resultado
         }
     }
 }
