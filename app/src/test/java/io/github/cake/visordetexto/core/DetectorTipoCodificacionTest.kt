@@ -49,6 +49,34 @@ class DetectorTipoCodificacionTest {
         println("[K-05b] Total casos en tabla determinista: ${casos.size}")
     }
 
+    private val cafe4Bytes = byteArrayOf(0x43, 0x61, 0x66, 0xE9.toByte())
+
+    @Test
+    fun K16r_cafe4Bytes_noTruncada() {
+        assertEquals(
+            ResultadoDeteccion(TipoArchivo.TEXTO, Codificacion.WINDOWS_1252, false, Confianza.MEDIA),
+            detectar(cafe4Bytes, false),
+        )
+    }
+
+    @Test
+    fun K16r_cafe4Bytes_truncada() {
+        assertEquals(
+            ResultadoDeteccion(TipoArchivo.TEXTO, Codificacion.UTF8, false, Confianza.MEDIA),
+            detectar(cafe4Bytes, true),
+        )
+    }
+
+    @Test
+    fun K16r_cafeAlFinalDe64KiB() {
+        val entrada = ByteArray(65_532) { 0x61 } + cafe4Bytes
+        assertEquals(65_536, entrada.size)
+        assertEquals(
+            ResultadoDeteccion(TipoArchivo.TEXTO, Codificacion.WINDOWS_1252, false, Confianza.MEDIA),
+            detectar(entrada, false),
+        )
+    }
+
     @Test
     fun K05_utf8RechazaSobrelargasSustitutosYFueraDeRango() {
         assertEquals(Codificacion.WINDOWS_1252, detectar(byteArrayOf(0x41, 0xC0.toByte(), 0xAF.toByte(), 0x42)).codificacion)
