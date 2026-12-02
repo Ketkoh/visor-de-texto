@@ -78,18 +78,3 @@ fun leerTexto(entrada: InputStream, limites: Limites): ResultadoTexto {
 
 private fun fallo(codigo: CodigoError, detalle: String): ResultadoTexto =
     ResultadoTexto.Fallo(ResultadoLectura.Error(codigo, detalle))
-/**
- * Ejecuta [bloque] sin dejar escapar fallos (R2): cualquier `Exception` es `DANADO`; `OutOfMemoryError` y
- * `StackOverflowError` son `LIMITE_EXCEDIDO`. Solo se propaga [CancellationException].
- */
-internal inline fun protegido(bloque: () -> ResultadoLectura): ResultadoLectura = try {
-    bloque()
-} catch (e: CancellationException) {
-    throw e
-} catch (e: Exception) {
-    ResultadoLectura.Error(CodigoError.DANADO, "fallo inesperado al leer")
-} catch (e: OutOfMemoryError) {
-    ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "memoria insuficiente")
-} catch (e: StackOverflowError) {
-    ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "anidamiento demasiado profundo")
-}
