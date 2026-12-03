@@ -181,6 +181,23 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         liberar(previo, previa)
     }
 
+    /**
+     * K-44: cierra el archivo abierto y deja el visor como antes de abrir el primero (estado vacío,
+     * sin índice, sin descriptor, sin búsqueda). Cancela la indexación y cierra el descriptor
+     * cuando el trabajo termina, igual que al reemplazar un archivo.
+     */
+    fun cerrarArchivo() {
+        val (previo, previa) = synchronized(cerrojo) {
+            generacion += 1
+            val anterior = Pair(trabajoActual, sesion)
+            trabajoActual = null
+            sesion = null
+            controladorBusqueda.reiniciar()
+            _estado.value = EstadoVisor()
+            anterior
+        }
+        liberar(previo, previa)
+    }
     /** Línea [numero] (desde 1) de la sesión [idSesion]; null si no existe, cambió el archivo o falló. */
     fun obtenerLinea(idSesion: Int, numero: Long): Linea? {
         val actual = sesion ?: return null

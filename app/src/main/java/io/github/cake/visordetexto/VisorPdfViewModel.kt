@@ -86,6 +86,11 @@ class VisorPdfViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** K-44: cancela la apertura en curso y libera el documento y los bitmaps (al cambiar a otra vista). */
+    fun cerrar() {
+        trabajo?.cancel()
+        liberarTodo()
+    }
     /** Devuelve la página [indice] a [anchoPx], de la caché o dibujándola. Null si falla (el estado pasa a error). */
     suspend fun pagina(indice: Int, anchoPx: Int): Bitmap? {
         val clave = indice to anchoPx
