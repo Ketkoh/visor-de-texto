@@ -21,7 +21,18 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 - Reglas: el manifest no declara permisos y tiene `allowBackup="false"`; `core/` no importa android.*; minSdk 24; Java 11.
 - Cambios locales sin commit: este archivo (movido de la raíz a docs/), docs/K-03.md y `.claude/agents/`.
 
-## Avance 02-12 (D1 y D2 adelantados): ramas locales, SIN push ni PR todavía
+## Estado de main al 02-12, 23:30 (verificado por el coordinador)
+- main = `536bf9e`. PR #15 a #22 fusionados con merge commit y CI verde (N0: Camilo; la ascendencia la verificó el coordinador con git).
+- **PR #20:** GitHub mostró conflictos por bases cruzadas (K-41 nació de una versión intermedia de K-03). Se resolvió integrando main en K-41 (`c729d77`) y K-41 en K-42 (`bb07bde`).
+- **Pruebas unitarias en main:** 360 en total (= 170 + 3 + 64 + 18 + 39 + 27 + 25 + 14), 349 ejecutadas, 0 fallos, 11 saltadas. assembleDebug OK.
+- **Pruebas instrumentadas en el emulador** Medium Phone API 37 (corridas por Camilo; XML leído por el coordinador): 9 de 9 OK. K13: 2, K14: 3, K45: 3, más la de ejemplo.
+  - Laguna: la prueba de XXE con BOM UTF-8 solo existe en JVM; el emulador corre el caso sin BOM.
+- **PDF de K-45** extraído con `am instrument`, porque `connectedDebugAndroidTest` desinstala la app y borra el archivo. Falta la revisión visual de Camilo.
+- **Núcleo: 5 de 7 con evidencia** (se suma RF-16 por K-16r en main). RF-07 sigue pendiente de la prueba manual de búsqueda. RF-05 recortado.
+- **Formatos con lector en core y en main:** DOCX, ODT, HTML, CSV, JSON y MD, además de TXT (K-04b) y PDF (K-13, visor). RTF sin lector (K-43 en espera).
+- **Conversiones:** escritores TXT y MD, y generador PDF. **Nada de esto se ve todavía en la app: falta K-44.**
+
+## Avance 02-12 (D1 y D2 adelantados)
 Verificación del coordinador en cada rama: suite completa ejecutada por él, diff leído y revisor con veredicto por criterio. Nada cuenta como hecho hasta que exista el PR con CI verde.
 
 | Tarjeta | Rama @ commit | Pruebas (total / saltadas / fallos) | Revisión | Pendiente |
