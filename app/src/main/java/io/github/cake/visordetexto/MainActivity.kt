@@ -48,6 +48,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -104,8 +106,14 @@ import io.github.cake.visordetexto.core.extraerUriDesdeIntent
 import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.limiteBionica
 import io.github.cake.visordetexto.core.rangosNegrita
+import io.github.cake.visordetexto.core.documento.FormatoDocumento
+import io.github.cake.visordetexto.core.documento.nombreSalida
+import io.github.cake.visordetexto.core.documento.opcionesConversion
 import io.github.cake.visordetexto.ui.BarraBusqueda
+import io.github.cake.visordetexto.ui.ContenidoDocumento
+import io.github.cake.visordetexto.ui.DialogoAvisoPdf
 import io.github.cake.visordetexto.ui.LogoGafas
+import io.github.cake.visordetexto.ui.MenuConvertir
 import io.github.cake.visordetexto.ui.PanelAjustesLectura
 import io.github.cake.visordetexto.ui.theme.ModoTema
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
@@ -149,10 +157,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var visor: VisorViewModel
     private lateinit var ajustesVm: AjustesViewModel
     private lateinit var preferenciaTema: PreferenciaTema
+    private lateinit var documentoVm: DocumentoViewModel
+    private lateinit var pdfVm: VisorPdfViewModel
+
+    /**
+     * K-44: punto único de apertura (selector e intents). El enrutador decide si el archivo va al
+     * visor de texto de siempre, al visor de PDF o a la vista de bloques.
+     */
+    private fun abrirDocumento(uri: Uri?) {
+        documentoVm.abrir(uri, alTexto = visor::abrirArchivo, alPdf = pdfVm::abrir)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         visor = ViewModelProvider(this)[VisorViewModel::class.java]
+        documentoVm = ViewModelProvider(this)[DocumentoViewModel::class.java]
+        pdfVm = ViewModelProvider(this)[VisorPdfViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
         // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
@@ -190,6 +210,9 @@ class MainActivity : ComponentActivity() {
                     VisorApp(
                         visor = visor,
                         ajustesVm = ajustesVm,
+                        documentoVm = documentoVm,
+                        pdfVm = pdfVm,
+                        onAbrirUri = ::abrirDocumento,
                         modoTema = modoTema,
                         onModoTemaCambio = { nuevo ->
                             modoTema = nuevo
@@ -229,7 +252,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         val uriResuelta = uriTexto?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        visor.abrirArchivo(uriResuelta)
+        abrirDocumento(uriResuelta)
     }
 }
 
@@ -238,6 +261,9 @@ class MainActivity : ComponentActivity() {
 private fun VisorApp(
     visor: VisorViewModel,
     ajustesVm: AjustesViewModel,
+    documentoVm: DocumentoViewModel,
+    pdfVm: VisorPdfViewModel,
+    onAbrirUri: (Uri) -> Unit,
     modoTema: ModoTema,
     onModoTemaCambio: (ModoTema) -> Unit,
     modifier: Modifier = Modifier,
@@ -245,15 +271,84 @@ private fun VisorApp(
     val estado by visor.estado.collectAsState()
     val ajustes by ajustesVm.ajustes.collectAsState()
     val estadoBusqueda by visor.estadoBusqueda.collectAsState()
+    val estadoDoc by documentoVm.estado.collectAsState()
+    val mensajeDoc by documentoVm.mensaje.collectAsState()
     val selector = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         // Si se cancela el selector, uri es null y no pasa nada.
         if (uri != null) {
-            visor.abrirArchivo(uri)
+            onAbrirUri(uri)
         }
     }
+
+    // K-44: guardar una conversión. Un selector por formato (CreateDocument fija el MIME al crearse).
+    val guardarTxt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) documentoVm.guardar(uri, FormatoDocumento.TXT)
+    }
+    val guardarMd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) documentoVm.guardar(uri, FormatoDocumento.MD)
+    }
+    val guardarPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) documentoVm.guardar(uri, FormatoDocumento.PDF)
+    }
+    var avisoPdfVisible by rememberSaveable { mutableStateOf(false) }
+    val listo = estadoDoc as? EstadoDocumento.Listo
+    val lanzarGuardado: (FormatoDocumento) -> Unit = { formato ->
+        val sugerido = nombreSalida(listo?.nombre, formato)
+        when (formato) {
+            FormatoDocumento.TXT -> guardarTxt.launch(sugerido)
+            FormatoDocumento.MD -> guardarMd.launch(sugerido)
+            FormatoDocumento.PDF -> guardarPdf.launch(sugerido)
+            else -> Unit
+        }
+    }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(mensajeDoc) {
+        mensajeDoc?.let {
+            snackbar.showSnackbar(it)
+            documentoVm.mensajeMostrado()
+        }
+    }
+    if (avisoPdfVisible) {
+        // K-44 A7: el aviso de fidelidad va SIEMPRE antes de abrir el selector de guardado del PDF.
+        DialogoAvisoPdf(
+            alContinuar = {
+                avisoPdfVisible = false
+                lanzarGuardado(FormatoDocumento.PDF)
+            },
+            alCancelar = { avisoPdfVisible = false },
+        )
+    }
+    val altoContraste = if (ajustes.altoContraste) coloresAltoContraste(esTemaOscuro(modoTema)) else null
+    val contenidoAlterno: (@Composable () -> Unit)? = if (estadoDoc is EstadoDocumento.Texto) {
+        null
+    } else {
+        {
+            ContenidoDocumento(
+                estado = estadoDoc,
+                ajustes = ajustes,
+                visorPdf = pdfVm,
+                alAbrirComoTexto = { uri -> documentoVm.abrirComoTexto(uri, visor::abrirArchivo) },
+                colorTexto = altoContraste?.let { Color(it.texto) } ?: Color.Unspecified,
+                colorFondo = altoContraste?.let { Color(it.fondo) } ?: Color.Unspecified,
+            )
+        }
+    }
+    val opciones = listo?.let { opcionesConversion(it.formato) }.orEmpty()
+    val menuConvertir: (@Composable () -> Unit)? = if (opciones.isEmpty()) {
+        null
+    } else {
+        {
+            MenuConvertir(opciones) { formato ->
+                if (formato == FormatoDocumento.PDF) avisoPdfVisible = true else lanzarGuardado(formato)
+            }
+        }
+    }
+    Box(modifier = modifier.fillMaxSize()) {
     PantallaVisor(
+        contenidoAlterno = contenidoAlterno,
+        menuConvertir = menuConvertir,
         estado = estado,
         onAbrir = { selector.launch(arrayOf("*/*")) },
         resolverSalto = visor::resolverSalto,
@@ -269,8 +364,12 @@ private fun VisorApp(
         onSiguiente = visor::siguienteCoincidencia,
         onCancelarBusqueda = visor::cancelarBusqueda,
         onReiniciarBusqueda = visor::reiniciarBusqueda,
-        modifier = modifier,
     )
+    SnackbarHost(
+        hostState = snackbar,
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+    )
+    }
 }
 
 @Composable
@@ -291,7 +390,12 @@ fun PantallaVisor(
     onCancelarBusqueda: () -> Unit = {},
     onReiniciarBusqueda: () -> Unit = {},
     modifier: Modifier = Modifier,
+    // K-44: si no es null, reemplaza al visor de texto (PDF, vista de bloques, error o cargando).
+    contenidoAlterno: (@Composable () -> Unit)? = null,
+    // K-44: botón "Convertir" de la barra superior (null = oculto).
+    menuConvertir: (@Composable () -> Unit)? = null,
 ) {
+    val textoActivo = contenidoAlterno == null
     var campo by rememberSaveable { mutableStateOf("") }
     var mensaje by rememberSaveable { mutableStateOf<String?>(null) }
     var sesionVista by rememberSaveable { mutableIntStateOf(0) }
@@ -319,7 +423,8 @@ fun PantallaVisor(
     var solicitudEnCurso by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Hay información que mostrar si se abrió (o se está abriendo) un archivo sin error.
-    val hayArchivo = estado.sesionId > 0 &&
+    val hayArchivo = textoActivo &&
+        estado.sesionId > 0 &&
         !estado.error &&
         !estado.cargando
 
@@ -384,7 +489,7 @@ fun PantallaVisor(
 
     // ---- K-17b: búsqueda ----
     // Disponible solo con un archivo abierto con lectura por ventanas (I3).
-    val busquedaAccesible = estado.sesionId > 0 && !estado.cargando && !estado.error &&
+    val busquedaAccesible = textoActivo && estado.sesionId > 0 && !estado.cargando && !estado.error &&
         !estado.sinLecturaPorVentanas
     // Charset según la detección de K-15; null = codificación no compatible (I5).
     val charsetBusqueda = charsetDeBusqueda(estado.informacion)
@@ -462,6 +567,7 @@ fun PantallaVisor(
             onAbrir = onAbrir,
             onInformacion = { mostrarInformacion = true },
             onAjustes = { mostrarAjustes = true },
+            menuConvertir = menuConvertir,
         )
 
         // Panel colapsable justo debajo de la barra superior y encima de la lista. Es un `if` propio:
@@ -485,7 +591,7 @@ fun PantallaVisor(
             }
         }
 
-        if (estado.mostrandoLineas) {
+        if (textoActivo && estado.mostrandoLineas) {
             FilaIrALinea(
                 campo = campo,
                 onCampo = { nuevo -> campo = nuevo.filter { c -> c in '0'..'9' }.take(19) },
@@ -498,9 +604,10 @@ fun PantallaVisor(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .then(if (estado.mostrandoLineas) Modifier else Modifier.navigationBarsPadding()),
+                .then(if (textoActivo && estado.mostrandoLineas) Modifier else Modifier.navigationBarsPadding()),
         ) {
             when {
+                contenidoAlterno != null -> contenidoAlterno()
                 estado.sesionId == 0 -> PantallaVacia(onAbrir = onAbrir)
                 estado.error -> MensajeCentrado("No se pudo abrir el archivo", esError = true)
                 estado.cargando -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -561,7 +668,7 @@ fun PantallaVisor(
             }
         }
 
-        if (estado.mostrandoLineas) {
+        if (textoActivo && estado.mostrandoLineas) {
             BarraEstado(estado = estado)
         }
     }
@@ -605,6 +712,7 @@ private fun BarraSuperior(
     onAbrir: () -> Unit,
     onInformacion: () -> Unit,
     onAjustes: () -> Unit,
+    menuConvertir: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -635,6 +743,7 @@ private fun BarraSuperior(
                 enabled = buscarHabilitado,
                 dibujo = ::dibujarLupa,
             )
+            menuConvertir?.invoke()
             IconoBarra(descripcion = "Abrir archivo", onClick = onAbrir, dibujo = ::dibujarCarpeta)
             IconoBarra(
                 descripcion = "Información",
