@@ -37,16 +37,16 @@ enum class VistaDestino {
  * encima del suyo van a [VistaDestino.TEXTO]. TXT, RTF (aún sin lector) y `null` van a texto.
  *
  * @param formato formato detectado, o `null` si no se pudo determinar.
- * @param tamano tamaño del archivo en bytes (0 si se desconoce; los lectores aplican sus propios límites).
+ * @param tamano tamaño del archivo en bytes. 0 significa "desconocido": MD, CSV y JSON van entonces a texto\n * (lectura por ventanas, segura sin conocer el tamaño); DOCX, ODT y HTML siguen a bloques y sus lectores\n * aplican sus propios límites.
  */
 fun decidirVista(formato: FormatoDocumento?, tamano: Long): VistaDestino = when (formato) {
     FormatoDocumento.PDF -> VistaDestino.PDF
     FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.HTML ->
         if (tamano <= LIMITE_VISTA_OFICINA_BYTES) VistaDestino.BLOQUES else VistaDestino.DEMASIADO_GRANDE
     FormatoDocumento.CSV, FormatoDocumento.JSON ->
-        if (tamano <= LIMITE_VISTA_DATOS_BYTES) VistaDestino.BLOQUES else VistaDestino.TEXTO
+        if (tamano in 1..LIMITE_VISTA_DATOS_BYTES) VistaDestino.BLOQUES else VistaDestino.TEXTO
     FormatoDocumento.MD ->
-        if (tamano <= LIMITE_VISTA_MARKDOWN_BYTES) VistaDestino.BLOQUES else VistaDestino.TEXTO
+        if (tamano in 1..LIMITE_VISTA_MARKDOWN_BYTES) VistaDestino.BLOQUES else VistaDestino.TEXTO
     FormatoDocumento.TXT, FormatoDocumento.RTF, null -> VistaDestino.TEXTO
 }
 
@@ -105,6 +105,115 @@ fun lectorPara(formato: FormatoDocumento?): LectorDocumento? = when (formato) {
 fun mensajeParaError(codigo: CodigoError): String = when (codigo) {
     CodigoError.DANADO -> "El archivo está dañado o no se pudo leer"
     CodigoError.CIFRADO -> "El archivo está protegido con contraseña"
-    CodigoError.LIMITE_EXCEDIDO -> "El archivo supera los límites de seguridad de la aplicación"
+    CodigoError.LIMITE_EXCEDIDO -> "El archivo supera los límites de la aplicación"
     CodigoError.NO_SOPORTADO -> "Formato no compatible"
+}
+
+/** Máximo de columnas que se muestran por tabla. */
+const val MAX_COLUMNAS_TABLA: Int = 100
+
+/** Máximo de caracteres por línea en un bloque de código; las más largas se cortan en trozos de este tamaño. */
+const val MAX_CARACTERES_LINEA_CODIGO: Int = 2_000
+
+/** Líneas de código que caben en una fila de la vista. */
+const val LINEAS_POR_FILA_CODIGO: Int = 100
+
+/**
+ * Fila de la vista de bloques ya preparada fuera del hilo principal. Cada tabla y cada bloque de
+ * código se reparte en varias filas que comparten el mismo [grupo] (el mismo desplazamiento horizontal).
+ */
+sealed interface FilaPreparada {
+    /** Un bloque que se dibuja tal cual. */
+    class DeBloque(val bloque: Bloque) : FilaPreparada
+
+    /** Una fila de tabla con como máximo [MAX_COLUMNAS_TABLA] columnas. */
+    class DeTabla(
+        val celdas: List<Celda>,
+        val columnas: Int,
+        val encabezado: Boolean,
+        val grupo: Int,
+    ) : FilaPreparada
+
+    /** Un tramo de un bloque de código. */
+    class DeCodigo(val texto: String, val grupo: Int) : FilaPreparada
+
+    /** Línea previa a una tabla recortada: "Se muestran 100 de N columnas". */
+    class AvisoColumnas(val texto: String) : FilaPreparada
+}
+
+/** Texto de la línea que avisa que una tabla se recortó. */
+fun textoColumnasRecortadas(total: Int): String = "Se muestran $MAX_COLUMNAS_TABLA de $total columnas"
+
+/**
+ * Reparte [texto] en filas de hasta [lineasPorFila] líneas, cortando en trozos de [maxLinea]
+ * caracteres las líneas más largas (sin partir un par sustituto). No usa split ni join de todo el texto.
+ * Siempre devuelve al menos una fila.
+ */
+fun trocearCodigo(
+    texto: String,
+    maxLinea: Int = MAX_CARACTERES_LINEA_CODIGO,
+    lineasPorFila: Int = LINEAS_POR_FILA_CODIGO,
+): List<String> {
+    val tope = maxLinea.coerceAtLeast(2)
+    val porFila = lineasPorFila.coerceAtLeast(1)
+    val filas = ArrayList<String>()
+    val sb = StringBuilder()
+    var lineasEnFila = 0
+    var i = 0
+    val n = texto.length
+    while (true) {
+        val salto = texto.indexOf('\n', i)
+        val ultima = salto < 0
+        val fin = if (ultima) n else salto
+        var p = i
+        do {
+            var q = minOf(p + tope, fin)
+            if (q < fin && Character.isHighSurrogate(texto[q - 1]) && Character.isLowSurrogate(texto[q])) q--
+            if (lineasEnFila == porFila) {
+                filas.add(sb.toString())
+                sb.setLength(0)
+                lineasEnFila = 0
+            }
+            if (lineasEnFila > 0) sb.append('\n')
+            sb.append(texto, p, q)
+            lineasEnFila++
+            p = q
+        } while (p < fin)
+        if (ultima) break
+        i = fin + 1
+    }
+    filas.add(sb.toString())
+    return filas
+}
+
+/** Prepara las filas de la vista de bloques de [documento]. Pensada para correr fuera del hilo principal. */
+fun prepararFilas(documento: Documento): List<FilaPreparada> {
+    val filas = ArrayList<FilaPreparada>(documento.bloques.size)
+    var grupo = 0
+    for (b in documento.bloques) {
+        when (b) {
+            is Tabla -> {
+                val total = b.filas.maxOfOrNull { it.size } ?: 0
+                val columnas = minOf(total, MAX_COLUMNAS_TABLA)
+                if (total > MAX_COLUMNAS_TABLA) filas.add(FilaPreparada.AvisoColumnas(textoColumnasRecortadas(total)))
+                val g = grupo++
+                b.filas.forEachIndexed { i, f ->
+                    filas.add(
+                        FilaPreparada.DeTabla(
+                            if (f.size > columnas) f.subList(0, columnas) else f,
+                            columnas,
+                            b.primeraFilaEsEncabezado && i == 0,
+                            g,
+                        ),
+                    )
+                }
+            }
+            is BloqueCodigo -> {
+                val g = grupo++
+                for (t in trocearCodigo(b.texto)) filas.add(FilaPreparada.DeCodigo(t, g))
+            }
+            else -> filas.add(FilaPreparada.DeBloque(b))
+        }
+    }
+    return filas
 }

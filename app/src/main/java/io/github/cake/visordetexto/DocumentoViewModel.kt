@@ -2,6 +2,7 @@ package io.github.cake.visordetexto
 
 import android.app.Application
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.MetadatosArchivo
@@ -12,7 +13,9 @@ import io.github.cake.visordetexto.core.documento.Documento
 import io.github.cake.visordetexto.core.documento.EscritorDocumento
 import io.github.cake.visordetexto.core.documento.EscritorMarkdown
 import io.github.cake.visordetexto.core.documento.EscritorTxt
+import io.github.cake.visordetexto.core.documento.FilaPreparada
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
+import io.github.cake.visordetexto.core.documento.prepararFilas
 import io.github.cake.visordetexto.core.documento.Limites
 import io.github.cake.visordetexto.core.documento.ResultadoLectura
 import io.github.cake.visordetexto.core.documento.VistaDestino
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.io.InputStream
 
 /** Qué muestra el área de lectura (K-44). */
@@ -56,6 +60,8 @@ sealed interface EstadoDocumento {
         val formato: FormatoDocumento,
         val nombre: String?,
         val uri: Uri,
+        /** Filas de la vista ya preparadas fuera del hilo principal. */
+        val filas: List<FilaPreparada>,
     ) : EstadoDocumento
 }
 
@@ -85,13 +91,22 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
 
     /**
      * Abre [uri] y la manda a su pantalla. Cancela la apertura anterior (y suelta su Documento).
-     * [alTexto] y [alPdf] se llaman en el hilo principal y solo durante esta llamada no se guardan.
-     * Cualquier fallo al clasificar cae al visor de texto, que informa su propio error.
+     * Los callbacks se llaman en el hilo principal y no se guardan. Al decidir el destino se libera el
+     * visor que ya no se usa: [alSalirDePdf] si el destino no es PDF y [alSalirDeTexto] si no es texto.
+     * Si clasificar falla por E/S (IOException o SecurityException) el archivo sigue al visor de texto,
+     * que informa su propio error; cualquier otro fallo (incluido un Error de la JVM) es DANADO.
      */
-    fun abrir(uri: Uri?, alTexto: (Uri?) -> Unit, alPdf: (Uri) -> Unit) {
+    fun abrir(
+        uri: Uri?,
+        alTexto: (Uri?) -> Unit,
+        alPdf: (Uri) -> Unit,
+        alSalirDeTexto: () -> Unit = {},
+        alSalirDePdf: () -> Unit = {},
+    ) {
         trabajoApertura?.cancel()
         if (uri == null) {
             _estado.value = EstadoDocumento.Texto
+            alSalirDePdf()
             alTexto(null)
             return
         }
@@ -101,12 +116,18 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
                 withContext(Dispatchers.IO) { clasificarYLeer(uri) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: IOException) {
+                null
+            } catch (e: SecurityException) {
                 null
             } catch (e: OutOfMemoryError) {
                 EstadoDocumento.Error(CodigoError.LIMITE_EXCEDIDO, mensajeParaError(CodigoError.LIMITE_EXCEDIDO))
+            } catch (e: Throwable) {
+                EstadoDocumento.Error(CodigoError.DANADO, mensajeParaError(CodigoError.DANADO))
             }
             if (!isActive) return@launch
+            if (resultado != EstadoDocumento.Pdf) alSalirDePdf()
+            if (resultado != null) alSalirDeTexto()
             when (resultado) {
                 null -> {
                     _estado.value = EstadoDocumento.Texto
@@ -120,7 +141,6 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
-
     /** Opción "abrir como texto" del mensaje de archivo demasiado grande. */
     fun abrirComoTexto(uri: Uri, alTexto: (Uri?) -> Unit) {
         trabajoApertura?.cancel()
@@ -154,12 +174,14 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             ?: return EstadoDocumento.Error(CodigoError.DANADO, mensajeParaError(CodigoError.DANADO))
         return try {
             when (val r = entrada.use { lector.leer(it) }) {
-                is ResultadoLectura.Exito -> EstadoDocumento.Listo(r.documento, formato, nombre, uri)
+                is ResultadoLectura.Exito -> EstadoDocumento.Listo(r.documento, formato, nombre, uri, prepararFilas(r.documento))
                 is ResultadoLectura.Error -> EstadoDocumento.Error(r.codigo, mensajeParaError(r.codigo))
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: OutOfMemoryError) {
+            throw e
+        } catch (e: Throwable) {
             EstadoDocumento.Error(CodigoError.DANADO, mensajeParaError(CodigoError.DANADO))
         }
     }
@@ -194,7 +216,11 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
      * Rechaza un [destino] igual al origen: el archivo original nunca se escribe.
      */
     fun guardar(destino: Uri, formato: FormatoDocumento) {
-        val actual = _estado.value as? EstadoDocumento.Listo ?: return
+        val actual = _estado.value as? EstadoDocumento.Listo
+        if (actual == null) {
+            _mensaje.value = "No hay documento para guardar"
+            return
+        }
         // K-44 A8: protección del archivo original; va ANTES de abrir cualquier salida.
         if (destino == actual.uri || destino.toString() == actual.uri.toString()) {
             _mensaje.value = "No se puede sobrescribir el archivo original"
@@ -211,34 +237,49 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
                 withContext(Dispatchers.IO) { escribir(documento, destino, formato, sugerido) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 "No se pudo guardar el archivo"
             }
             _mensaje.value = texto
         }
     }
 
+    /** Fallo después de abrir el destino: se intenta borrar el archivo a medias y se muestra [mensaje]. */
+    private class FalloGuardado(val mensaje: String) : Exception(mensaje)
+
     private fun escribir(documento: Documento, destino: Uri, formato: FormatoDocumento, sugerido: String): String {
         val resolver = getApplication<Application>().contentResolver
         val salida = resolver.openOutputStream(destino, "w") ?: return "No se pudo guardar el archivo"
         var conAvisos = documento.avisos.isNotEmpty()
-        salida.use { out ->
-            when (formato) {
-                FormatoDocumento.PDF -> when (val r = generarPdf(documento, out)) {
-                    is ResultadoGeneracionPdf.Exito -> conAvisos = r.avisos.isNotEmpty()
-                    is ResultadoGeneracionPdf.Fallo -> return "No se pudo generar el PDF: ${r.motivo}"
-                }
-                else -> {
-                    val escritor: EscritorDocumento = when (formato) {
-                        FormatoDocumento.MD -> EscritorMarkdown()
-                        else -> EscritorTxt()
+        try {
+            salida.use { out ->
+                when (formato) {
+                    FormatoDocumento.PDF -> when (val r = generarPdf(documento, out)) {
+                        is ResultadoGeneracionPdf.Exito -> conAvisos = r.avisos.isNotEmpty()
+                        is ResultadoGeneracionPdf.Fallo -> throw FalloGuardado("No se pudo generar el PDF: ${r.motivo}")
                     }
-                    escritor.escribir(documento, out)
-                    out.flush()
+                    else -> {
+                        val escritor: EscritorDocumento = if (formato == FormatoDocumento.MD) EscritorMarkdown() else EscritorTxt()
+                        escritor.escribir(documento, out)
+                        out.flush()
+                    }
                 }
             }
+        } catch (e: Throwable) {
+            borrarDestino(destino)
+            if (e is CancellationException) throw e
+            return (e as? FalloGuardado)?.mensaje ?: "No se pudo guardar el archivo"
         }
         val nombre = MetadatosArchivo.consultar(resolver, destino).nombre ?: sugerido
         return "Guardado: $nombre" + if (conAvisos) " (con avisos)" else ""
+    }
+
+    /** Borra el archivo de destino a medias, si el proveedor lo permite; si no, se ignora. */
+    private fun borrarDestino(destino: Uri) {
+        try {
+            DocumentsContract.deleteDocument(getApplication<Application>().contentResolver, destino)
+        } catch (e: Exception) {
+            // Sin permiso o sin soporte: el archivo queda como esté.
+        }
     }
 }

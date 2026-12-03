@@ -165,7 +165,13 @@ class MainActivity : ComponentActivity() {
      * visor de texto de siempre, al visor de PDF o a la vista de bloques.
      */
     private fun abrirDocumento(uri: Uri?) {
-        documentoVm.abrir(uri, alTexto = visor::abrirArchivo, alPdf = pdfVm::abrir)
+        documentoVm.abrir(
+            uri,
+            alTexto = visor::abrirArchivo,
+            alPdf = pdfVm::abrir,
+            alSalirDeTexto = visor::cerrarArchivo,
+            alSalirDePdf = pdfVm::cerrar,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

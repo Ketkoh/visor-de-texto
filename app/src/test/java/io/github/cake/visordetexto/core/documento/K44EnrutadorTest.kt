@@ -61,12 +61,16 @@ class K44EnrutadorTest {
         assertEquals(VistaDestino.TEXTO, decidirVista(null, 100 * mb))
     }
 
-    @Test fun K44_decidirVista_tamanoCeroEnFormatosConLectorEsBloques() {
-        for (f in listOf(
-            FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.HTML,
-            FormatoDocumento.CSV, FormatoDocumento.JSON, FormatoDocumento.MD,
-        )) {
+    @Test fun K44_decidirVista_tamanoDesconocidoEnOficinaEsBloques() {
+        for (f in listOf(FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.HTML)) {
             assertEquals("formato $f", VistaDestino.BLOQUES, decidirVista(f, 0))
+        }
+    }
+
+    @Test fun K44_decidirVista_tamanoDesconocidoEnMdCsvJsonEsTexto() {
+        for (f in listOf(FormatoDocumento.CSV, FormatoDocumento.JSON, FormatoDocumento.MD)) {
+            assertEquals("formato $f", VistaDestino.TEXTO, decidirVista(f, 0))
+            assertEquals("formato $f 1 byte", VistaDestino.BLOQUES, decidirVista(f, 1))
         }
     }
 
@@ -160,7 +164,70 @@ class K44EnrutadorTest {
     @Test fun K44_mensajeParaError_textosExactos() {
         assertEquals("El archivo está dañado o no se pudo leer", mensajeParaError(CodigoError.DANADO))
         assertEquals("El archivo está protegido con contraseña", mensajeParaError(CodigoError.CIFRADO))
-        assertEquals("El archivo supera los límites de seguridad de la aplicación", mensajeParaError(CodigoError.LIMITE_EXCEDIDO))
+        assertEquals("El archivo supera los límites de la aplicación", mensajeParaError(CodigoError.LIMITE_EXCEDIDO))
         assertEquals("Formato no compatible", mensajeParaError(CodigoError.NO_SOPORTADO))
+    }
+
+    // ---- troceo y preparación de filas ----
+
+    @Test fun K44_trocear_lineaLargaSeCortaEnTrozosDe2000() {
+        val filas = trocearCodigo("x".repeat(5000))
+        assertEquals(1, filas.size)
+        assertEquals(listOf(2000, 2000, 1000), filas[0].split('\n').map { it.length })
+    }
+
+    @Test fun K44_trocear_repartePorLineasPorFila() {
+        val texto = (1..250).joinToString("\n") { "l$it" }
+        val filas = trocearCodigo(texto)
+        assertEquals(listOf(100, 100, 50), filas.map { it.split('\n').size })
+        assertEquals(texto, filas.joinToString("\n"))
+    }
+
+    @Test fun K44_trocear_textoCortoQuedaIgualYVacioDaUnaFila() {
+        assertEquals(listOf("a\nb"), trocearCodigo("a\nb"))
+        assertEquals(listOf(""), trocearCodigo(""))
+        assertEquals(listOf("a\n"), trocearCodigo("a\n"))
+    }
+
+    @Test fun K44_trocear_noPartePareSustituto() {
+        val texto = "a" + "\uD83D\uDE00".repeat(3) // 1 + 6 caracteres
+        val filas = trocearCodigo(texto, maxLinea = 4).single().split('\n')
+        for (parte in filas) {
+            assertFalse(parte.isNotEmpty() && Character.isLowSurrogate(parte.first()))
+            assertFalse(parte.isNotEmpty() && Character.isHighSurrogate(parte.last()))
+        }
+        assertEquals(texto, filas.joinToString(""))
+    }
+
+    @Test fun K44_preparar_tablaAnchaSeRecortaA100ColumnasConAviso() {
+        val fila = List(150) { Celda(listOf(Tramo("c$it"))) }
+        val doc = Documento(Metadatos(FormatoDocumento.CSV), listOf(Tabla(listOf(fila, fila), true)), emptyList())
+        val filas = prepararFilas(doc)
+        assertEquals("Se muestran 100 de 150 columnas", (filas[0] as FilaPreparada.AvisoColumnas).texto)
+        val t = filas[1] as FilaPreparada.DeTabla
+        assertEquals(100, t.celdas.size)
+        assertEquals(100, t.columnas)
+        assertEquals(true, t.encabezado)
+        assertEquals(3, filas.size)
+    }
+
+    @Test fun K44_preparar_tablaConPocasColumnasNoLlevaAviso() {
+        val fila = List(100) { Celda(listOf(Tramo("c"))) }
+        val doc = Documento(Metadatos(FormatoDocumento.CSV), listOf(Tabla(listOf(fila), false)), emptyList())
+        val filas = prepararFilas(doc)
+        assertEquals(1, filas.size)
+        assertEquals(true, filas[0] is FilaPreparada.DeTabla)
+    }
+
+    @Test fun K44_preparar_codigoYBloquesComunes() {
+        val doc = Documento(
+            Metadatos(FormatoDocumento.JSON),
+            listOf(BloqueCodigo("a\nb"), Separador, Parrafo(listOf(Tramo("p")))),
+            emptyList(),
+        )
+        val filas = prepararFilas(doc)
+        assertEquals(3, filas.size)
+        assertEquals("a\nb", (filas[0] as FilaPreparada.DeCodigo).texto)
+        assertEquals(true, filas[1] is FilaPreparada.DeBloque)
     }
 }

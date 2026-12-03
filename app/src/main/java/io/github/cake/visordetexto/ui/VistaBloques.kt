@@ -60,6 +60,11 @@ import io.github.cake.visordetexto.core.documento.Bloque
 import io.github.cake.visordetexto.core.documento.BloqueCodigo
 import io.github.cake.visordetexto.core.documento.Celda
 import io.github.cake.visordetexto.core.documento.Documento
+import io.github.cake.visordetexto.core.documento.FilaPreparada
+import io.github.cake.visordetexto.core.documento.MAX_COLUMNAS_TABLA
+import io.github.cake.visordetexto.core.documento.prepararFilas
+import io.github.cake.visordetexto.core.documento.textoColumnasRecortadas
+import io.github.cake.visordetexto.core.documento.trocearCodigo
 import io.github.cake.visordetexto.core.documento.Encabezado
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.documento.Imagen
@@ -73,43 +78,8 @@ import io.github.cake.visordetexto.core.pdf.AVISO_FIDELIDAD_PDF
 /** Tamaño y color con que se dibuja el texto; sale de los ajustes de lectura (K-18). */
 private class EstiloLectura(val tamano: Float, val interlineado: Float, val color: Color)
 
-private const val LINEAS_POR_FILA_CODIGO = 100
 private val ANCHO_CELDA = 160.dp
-
-/** Una fila de la lista: cada tabla y cada bloque de código se reparte en varias para no componerlos enteros. */
-private sealed interface FilaVista
-
-private class FilaBloque(val bloque: Bloque) : FilaVista
-
-private class FilaTabla(
-    val celdas: List<Celda>,
-    val columnas: Int,
-    val encabezado: Boolean,
-    val scroll: ScrollState,
-) : FilaVista
-
-private class FilaCodigo(val texto: String, val scroll: ScrollState) : FilaVista
-
-private fun aplanar(documento: Documento): List<FilaVista> {
-    val filas = ArrayList<FilaVista>(documento.bloques.size)
-    for (b in documento.bloques) {
-        when (b) {
-            is Tabla -> {
-                val columnas = b.filas.maxOfOrNull { it.size } ?: 0
-                val scroll = ScrollState(0)
-                b.filas.forEachIndexed { i, f ->
-                    filas.add(FilaTabla(f, columnas, b.primeraFilaEsEncabezado && i == 0, scroll))
-                }
-            }
-            is BloqueCodigo -> {
-                val scroll = ScrollState(0)
-                b.texto.split('\n').chunked(LINEAS_POR_FILA_CODIGO).forEach { filas.add(FilaCodigo(it.joinToString("\n"), scroll)) }
-            }
-            else -> filas.add(FilaBloque(b))
-        }
-    }
-    return filas
-}
+private const val MAX_AVISOS_VISIBLES = 50
 
 /** Texto con estilo de una lista de tramos. Los enlaces se subrayan pero NO se pueden pulsar. */
 private fun anotado(tramos: List<Tramo>, fondoCodigo: Color): AnnotatedString = buildAnnotatedString {
@@ -146,8 +116,10 @@ fun VistaBloques(
     modifier: Modifier = Modifier,
     colorTexto: Color = Color.Unspecified,
     colorFondo: Color = Color.Unspecified,
+    filas: List<FilaPreparada>? = null,
 ) {
-    val filas = remember(documento) { aplanar(documento) }
+    val filasVista = filas ?: remember(documento) { prepararFilas(documento) }
+    val desplazamientos = remember(filasVista) { HashMap<Int, ScrollState>() }
     val color = if (colorTexto == Color.Unspecified) MaterialTheme.colorScheme.onBackground else colorTexto
     val estilo = EstiloLectura(ajustes.tamanoFuente.toFloat(), ajustes.interlineado, color)
     val fondo = if (colorFondo == Color.Unspecified) Modifier else Modifier.background(colorFondo)
@@ -155,12 +127,15 @@ fun VistaBloques(
         modifier = modifier.fillMaxSize().then(fondo).testTag("vista_bloques"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        items(filas.size) { i ->
+        items(filasVista.size) { i ->
             Box(modifier = Modifier.padding(vertical = 4.dp)) {
-                when (val f = filas[i]) {
-                    is FilaBloque -> BloqueVista(f.bloque, estilo, 0)
-                    is FilaTabla -> FilaTablaVista(f.celdas, f.columnas, f.encabezado, f.scroll, estilo)
-                    is FilaCodigo -> CodigoVista(f.texto, f.scroll, estilo)
+                when (val f = filasVista[i]) {
+                    is FilaPreparada.DeBloque -> BloqueVista(f.bloque, estilo, 0)
+                    is FilaPreparada.DeTabla ->
+                        FilaTablaVista(f.celdas, f.columnas, f.encabezado, desplazamientos.getOrPut(f.grupo) { ScrollState(0) }, estilo)
+                    is FilaPreparada.DeCodigo ->
+                        CodigoVista(f.texto, desplazamientos.getOrPut(f.grupo) { ScrollState(0) }, estilo)
+                    is FilaPreparada.AvisoColumnas -> TextoEstilado(AnnotatedString(f.texto), estilo)
                 }
             }
         }
@@ -215,15 +190,20 @@ private fun BloqueVista(bloque: Bloque, e: EstiloLectura, nivelLista: Int) {
         }
         // Dentro de una lista se dibujan completos; en el nivel superior los reparte aplanar().
         is Tabla -> {
-            val columnas = bloque.filas.maxOfOrNull { it.size } ?: 0
+            val total = bloque.filas.maxOfOrNull { it.size } ?: 0
+            val columnas = minOf(total, MAX_COLUMNAS_TABLA)
             val scroll = rememberScrollState()
             Column {
+                if (total > MAX_COLUMNAS_TABLA) TextoEstilado(AnnotatedString(textoColumnasRecortadas(total)), e)
                 bloque.filas.forEachIndexed { i, f ->
-                    FilaTablaVista(f, columnas, bloque.primeraFilaEsEncabezado && i == 0, scroll, e)
+                    FilaTablaVista(if (f.size > columnas) f.subList(0, columnas) else f, columnas, bloque.primeraFilaEsEncabezado && i == 0, scroll, e)
                 }
             }
         }
-        is BloqueCodigo -> CodigoVista(bloque.texto, rememberScrollState(), e)
+        is BloqueCodigo -> {
+            val scroll = rememberScrollState()
+            Column { for (t in remember(bloque) { trocearCodigo(bloque.texto) }) CodigoVista(t, scroll, e) }
+        }
         is Imagen -> TextoEstilado(
             AnnotatedString(if (bloque.textoAlternativo.isNullOrBlank()) "[Imagen]" else "[Imagen: ${bloque.textoAlternativo}]"),
             e,
@@ -270,7 +250,7 @@ private fun CodigoVista(texto: String, scroll: ScrollState, e: EstiloLectura) {
 @Composable
 fun FranjaAvisos(avisos: List<Aviso>, modifier: Modifier = Modifier) {
     if (avisos.isEmpty()) return
-    var abierta by rememberSaveable { mutableStateOf(false) }
+    var abierta by rememberSaveable(avisos) { mutableStateOf(false) }
     val titulo = "Se simplificó parte del contenido (${avisos.size} ${if (avisos.size == 1) "aviso" else "avisos"})"
     Column(modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
         Text(
@@ -285,7 +265,15 @@ fun FranjaAvisos(avisos: List<Aviso>, modifier: Modifier = Modifier) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (abierta) {
-            for (a in avisos) {
+            if (avisos.size > MAX_AVISOS_VISIBLES) {
+                Text(
+                    text = "y ${avisos.size - MAX_AVISOS_VISIBLES} más",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                )
+            }
+            for (a in avisos.take(MAX_AVISOS_VISIBLES)) {
                 Text(
                     text = "• ${a.detalle}",
                     style = MaterialTheme.typography.bodySmall,
@@ -310,7 +298,10 @@ fun etiquetaGuardar(formato: FormatoDocumento): String = when (formato) {
 fun MenuConvertir(opciones: List<FormatoDocumento>, alElegir: (FormatoDocumento) -> Unit) {
     var abierto by rememberSaveable { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { abierto = true }) { Text("Convertir") }
+        TextButton(
+            onClick = { abierto = true },
+            modifier = Modifier.semantics { contentDescription = "Convertir y guardar una copia" },
+        ) { Text("Convertir") }
         DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
             for (f in opciones) {
                 DropdownMenuItem(
@@ -387,6 +378,7 @@ fun ContenidoDocumento(
                 modifier = Modifier.weight(1f),
                 colorTexto = colorTexto,
                 colorFondo = colorFondo,
+                filas = estado.filas,
             )
         }
     }
