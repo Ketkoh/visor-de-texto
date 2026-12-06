@@ -158,4 +158,13 @@ class K21EnlacesTest {
         val r = detectar(enl("a‮b", "javascript:x"))
         assertTrue(r.single().muestra!!.contains("⟨U+202E⟩"))
     }
-}
+
+    @Test
+    fun K21_R2_nombresDeArchivoNoSonDireccion() {
+        for (n in listOf("informe.pdf", "notas.md", "datos.xlsx", "etc.etc", "app.kt")) {
+            assertTrue(n, codigos(n, "https://drive.example/x").isEmpty())
+        }
+        for (n in listOf("banco.com", "banco.mx", "pagos.io")) {
+            assertTrue(n, "K21_TEXTO_DISTINTO" in codigos(n, "https://malo.example/"))
+        }
+    }}

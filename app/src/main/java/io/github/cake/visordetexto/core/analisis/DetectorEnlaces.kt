@@ -230,6 +230,16 @@ private fun cabeza(t: String): String {
     return t.substring(0, i)
 }
 
+private val TLD_GENERICOS = setOf(
+    "com", "net", "org", "edu", "gov", "gob", "mil", "int", "info", "biz", "io", "app", "dev", "xyz",
+    "online", "site", "top", "shop", "store", "tech", "ai", "me", "tv", "cloud",
+)
+private val EXTENSIONES_DE_ARCHIVO = setOf("md", "py", "sh", "js", "ts", "rs", "cs", "db", "gz", "ps", "pl", "rb", "go", "kt", "h", "cc")
+
+/** Acepta TLD genéricos conocidos o de 2 letras que no sean extensiones de archivo comunes. */
+private fun esTldAceptado(tld: String): Boolean =
+    tld in TLD_GENERICOS || (tld.length == 2 && tld !in EXTENSIONES_DE_ARCHIVO)
+
 private fun pareceDireccion(t: String): Boolean {
     if (t.isEmpty()) return false
     val bajo = t.take(8).lowercase(Locale.ROOT)
@@ -243,7 +253,7 @@ private fun pareceDireccion(t: String): Boolean {
         if (!e.all { it.isLetterOrDigit() || it == '-' }) return false
     }
     val tld = etiquetas.last()
-    return tld.length in 2..24 && tld.all { it.isLetter() }
+    return tld.length in 2..24 && tld.all { it.isLetter() } && esTldAceptado(tld.lowercase(Locale.ROOT))
 }
 
 private fun hostDelTexto(t: String): String {
