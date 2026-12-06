@@ -63,6 +63,6 @@ class K07rPanelAnalisisTest {
         regla.onNodeWithText("Precaución (1)").assertExists()
         regla.onNodeWithText("Informativo (1)").assertExists()
         regla.onNodeWithText("Peligro: Macro encontrada  ×3").assertExists()
-        regla.onNodeWithText("El análisis fue parcial", substring = true).assertExists()
+        regla.onNodeWithText("El análisis es parcial", substring = true).assertExists()
     }
 }

@@ -28,6 +28,7 @@ import io.github.cake.visordetexto.EstadoAnalisis
 import io.github.cake.visordetexto.core.analisis.Gravedad
 import io.github.cake.visordetexto.core.analisis.Hallazgo
 import io.github.cake.visordetexto.core.analisis.ResultadoAnalisis
+import io.github.cake.visordetexto.core.analisis.muestraSegura
 
 /** Línea fija del panel: la seguridad se dice siempre como reducción de riesgo. */
 const val TEXTO_REDUCCION_RIESGO =
@@ -37,7 +38,7 @@ const val TEXTO_REDUCCION_RIESGO =
 const val TEXTO_SIN_HALLAZGOS = "No se encontraron señales de riesgo conocidas."
 
 const val TEXTO_ANALISIS_PARCIAL =
-    "El análisis fue parcial: no se pudo revisar todo el archivo. Lo que no aparece aquí no se revisó."
+    "El análisis es parcial; revisa los avisos informativos."
 
 /** Cantidad de hallazgos de gravedad PRECAUCION o PELIGRO (la insignia del botón). */
 fun cantidadAlertas(resultado: ResultadoAnalisis): Int =
@@ -53,20 +54,23 @@ fun etiquetaGravedad(g: Gravedad): String = when (g) {
 /**
  * Botón "Análisis" de la barra superior (K-07r). Con el análisis en curso muestra un indicador; al
  * terminar, una insignia con los hallazgos de gravedad PRECAUCION o PELIGRO (sin insignia si son 0).
- * Si el análisis no está disponible no se muestra nada.
+ * Si el análisis no está disponible, el botón queda deshabilitado.
  */
 @Composable
 fun BotonAnalisis(estado: EstadoAnalisis, alAbrir: () -> Unit) {
-    if (estado is EstadoAnalisis.Inactivo || estado is EstadoAnalisis.NoDisponible) return
+    if (estado is EstadoAnalisis.Inactivo) return
     val alertas = (estado as? EstadoAnalisis.Listo)?.let { cantidadAlertas(it.resultado) } ?: 0
     val descripcion = when {
+        estado is EstadoAnalisis.NoDisponible -> "Análisis no disponible"
         estado is EstadoAnalisis.Analizando -> "Análisis de riesgo, en curso"
         alertas > 0 -> "Análisis de riesgo, $alertas para revisar"
         else -> "Análisis de riesgo"
     }
     Box {
         TextButton(
-            onClick = alAbrir,
+            // Solo se abre con un resultado; durante el análisis o sin él, el clic no hace nada.
+            onClick = { if (estado is EstadoAnalisis.Listo) alAbrir() },
+            enabled = estado !is EstadoAnalisis.NoDisponible,
             modifier = Modifier.testTag("boton_analisis").semantics { contentDescription = descripcion },
         ) {
             Text("Análisis")
@@ -139,14 +143,14 @@ private fun FilaHallazgo(h: Hallazgo) {
     Column(modifier = Modifier.fillMaxWidth()) {
         val sufijo = if (h.ocurrencias > 1) "  ×${h.ocurrencias}" else ""
         Text(
-            "${etiquetaGravedad(h.gravedad)}: ${h.titulo}$sufijo",
+            "${etiquetaGravedad(h.gravedad)}: ${muestraSegura(h.titulo, 60)}$sufijo",
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
         )
-        Text(h.detalle, style = MaterialTheme.typography.bodyMedium)
+        Text(muestraSegura(h.detalle, 300), style = MaterialTheme.typography.bodyMedium)
         h.ubicacion?.let {
             Text(
-                "Ubicación: $it",
+                "Ubicación: ${muestraSegura(it, 120)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

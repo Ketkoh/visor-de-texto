@@ -219,7 +219,8 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: Throwable) {
                 EstadoAnalisis.NoDisponible
             }
-            if (isActive) _analisis.value = estadoFinal
+            // Se publica en el hilo principal, el mismo que cancela: así un análisis viejo no pisa al nuevo.
+            withContext(Dispatchers.Main.immediate) { if (isActive) _analisis.value = estadoFinal }
         }
     }
 
