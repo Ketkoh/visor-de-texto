@@ -92,6 +92,8 @@ class LectorRtf : LectorDocumento {
         private val pila = ArrayList<Estado>()
         private var fin = false
         private var saltar = 0
+        private var tope = false
+        private var unidades = 0L
 
         private val salida = SalidaBloques(limites.maxBloques)
         private val avisos = ArrayList<Aviso>()
@@ -137,6 +139,16 @@ class LectorRtf : LectorDocumento {
             "listtext", "pntext",
         )
 
+        /** Cuenta una unidad (bloque, fila, celda o elemento de lista) contra maxBloques. */
+        private fun gastar(): Boolean {
+            if (unidades >= limites.maxBloques) {
+                tope = true
+                return false
+            }
+            unidades++
+            return true
+        }
+
         private fun aviso(clave: String, codigo: CodigoAviso, detalle: String) {
             if (clavesAviso.add(clave)) avisos.add(Aviso(codigo, detalle))
         }
@@ -146,7 +158,7 @@ class LectorRtf : LectorDocumento {
         fun analizar(): ResultadoLectura {
             var asterisco = false
             var primero = false
-            while (pos < n && !fin && !salida.truncado) {
+            while (pos < n && !fin && !salida.truncado && !tope) {
                 val c = d[pos].toInt() and 0xFF
                 when (c) {
                     '{'.code -> {
@@ -513,7 +525,12 @@ class LectorRtf : LectorDocumento {
         private fun emitirBloque(b: Bloque) {
             if (b !is Lista) flushLista()
             flushTabla()
-            salida.agregar(b)
+            if (gastar()) salida.agregar(b)
+        }
+
+        /** Cuenta la tabla (la primera vez) y la fila contra el tope; luego agrega la fila. */
+        private fun agregarFila() {
+            if ((filasTabla.isNotEmpty() || gastar()) && gastar()) filasTabla.add(filaActual.toList())
         }
 
         private fun flushLista() {
@@ -552,7 +569,7 @@ class LectorRtf : LectorDocumento {
                     flushTabla()
                     if (listaElems.isNotEmpty() && listaOrdenada != ord) flushLista()
                     listaOrdenada = ord
-                    listaElems.add(ElementoLista(listOf(Parrafo(tramos))))
+                    if ((listaElems.isNotEmpty() || gastar()) && gastar()) listaElems.add(ElementoLista(listOf(Parrafo(tramos))))
                 }
                 enc != null -> emitirBloque(Encabezado(enc, tramos))
                 else -> emitirBloque(Parrafo(tramos))
@@ -564,7 +581,7 @@ class LectorRtf : LectorDocumento {
             cerrarParrafo(false)
             flushLista()
             if (filaActual.isNotEmpty()) {
-                filasTabla.add(filaActual.toList())
+                agregarFila()
                 filaActual = ArrayList()
             }
         }
@@ -578,13 +595,13 @@ class LectorRtf : LectorDocumento {
                 tramos.addAll(par)
             }
             celdaParrafos.clear()
-            filaActual.add(Celda(tramos))
+            if (gastar()) filaActual.add(Celda(tramos))
         }
 
         private fun terminarFila() {
             if (celdaParrafos.isNotEmpty() || ctp.construir().isNotEmpty() || corrida.isNotEmpty()) terminarCelda()
             if (filaActual.isNotEmpty()) {
-                filasTabla.add(filaActual.toList())
+                agregarFila()
                 filaActual = ArrayList()
             }
             pIntbl = false
@@ -603,7 +620,7 @@ class LectorRtf : LectorDocumento {
             if (sinCerrar) {
                 aviso("llaves", CodigoAviso.ESTILO_SIMPLIFICADO, "el archivo termina con llaves sin cerrar")
             }
-            if (salida.truncado) {
+            if (salida.truncado || tope) {
                 aviso("limite", CodigoAviso.LIMITE_ALCANZADO, "se cortó el documento (máximo ${limites.maxBloques} bloques)")
             }
             return ResultadoLectura.Exito(
@@ -614,7 +631,7 @@ class LectorRtf : LectorDocumento {
         private fun terminarFilaFinal() {
             if (celdaParrafos.isNotEmpty()) terminarCelda()
             if (filaActual.isNotEmpty()) {
-                filasTabla.add(filaActual.toList())
+                agregarFila()
                 filaActual = ArrayList()
             }
         }

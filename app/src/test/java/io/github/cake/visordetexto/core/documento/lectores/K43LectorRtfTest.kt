@@ -277,7 +277,11 @@ class K43LectorRtfTest {
     @Test fun K43_cincoMiBConParCada80SeLeeRapido() {
         val sb = StringBuilder("{\\rtf1\\ansi ")
         val linea = "x".repeat(80) + "\\par\n"
-        while (sb.length < 5 * 1024 * 1024) sb.append(linea)
+        var lineas = 0
+        while (sb.length < 5 * 1024 * 1024) {
+            sb.append(linea)
+            lineas++
+        }
         sb.append("}")
         val datos = bytes(sb.toString())
         val t0 = System.nanoTime()
@@ -285,6 +289,9 @@ class K43LectorRtfTest {
         val ms = (System.nanoTime() - t0) / 1_000_000
         println("K43 5 MiB con \\par cada 80: $ms ms")
         assertTrue(r is ResultadoLectura.Exito)
+        val doc = (r as ResultadoLectura.Exito).documento
+        assertEquals(lineas, doc.bloques.size)
+        assertEquals("x".repeat(80), textoDe(doc.bloques.last()))
         assertTrue("tardó $ms ms", ms < 3000)
     }
 
@@ -308,5 +315,45 @@ class K43LectorRtfTest {
             md,
         )
         assertEquals("Titulo\n\nTexto negrita\n\n- Uno\n- Dos\n\nA\tB\nC\tD\n\n", txt)
+    }
+
+    // ---- ronda 2: tope de unidades y robustez ----
+    private fun unidades(d: Documento): Int = d.bloques.sumOf { b ->
+        when (b) {
+            is Tabla -> 1 + b.filas.sumOf { 1 + it.size }
+            is Lista -> 1 + b.elementos.size
+            else -> 1
+        }
+    }
+
+    @Test fun K43_maxBloquesCuentaFilasYCeldasDeTabla() {
+        val rtf = "{\\rtf1" + "\\trowd\\cell\\row".repeat(1000) + "}"
+        val d = leer(rtf, Limites(maxBloques = 50))
+        assertTrue("unidades ${unidades(d)}", unidades(d) in 1..50)
+        assertTrue(d.avisos.any { it.codigo == CodigoAviso.LIMITE_ALCANZADO })
+    }
+
+    @Test fun K43_maxBloquesCuentaElementosDeLista() {
+        val rtf = "{\\rtf1" + "\\pard\\ls1 x\\par".repeat(1000) + "}"
+        val d = leer(rtf, Limites(maxBloques = 50))
+        assertTrue("unidades ${unidades(d)}", unidades(d) in 1..50)
+        assertTrue(d.avisos.any { it.codigo == CodigoAviso.LIMITE_ALCANZADO })
+        assertTrue(d.bloques.single() is Lista)
+    }
+
+    @Test fun K43_binConLlavesEnLosDatosNoRompeElTexto() {
+        assertEquals("AB", unParrafo("{\\rtf1 A{\\*\\x\\bin3 }}}}B\\par}"))
+    }
+
+    @Test fun K43_parametroDe20DigitosNoFalla() {
+        assertEquals("AB", unParrafo("{\\rtf1 A\\li99999999999999999999 B\\par}"))
+        assertEquals("AB", unParrafo("{\\rtf1 A\\b99999999999999999999 B\\par}"))
+    }
+
+    @Test fun K43_bytesAltosSeguidosDeDigitosNoFallan() {
+        val datos = ("{\\rtf1 \uC999" + "999\\par}").toByteArray(Charsets.UTF_8)
+        val r = LectorRtf().leer(ByteArrayInputStream(datos), Limites())
+        assertTrue(r is ResultadoLectura.Exito)
+        assertTrue(textoDe((r as ResultadoLectura.Exito).documento.bloques[0]).endsWith("999"))
     }
 }
