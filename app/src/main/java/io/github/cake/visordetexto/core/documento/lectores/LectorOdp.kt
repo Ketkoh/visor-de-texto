@@ -47,6 +47,7 @@ class LectorOdp : LectorDocumento {
         XmlSeguro.analizar(contenido, m)
 
         val avisos = ArrayList<Aviso>()
+        avisos.addAll(oficinaAvisosComunes(presupuesto))
         if (m.hayImagenes) avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "Se omitieron las imágenes"))
         if (m.hayNotas) avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "Se omitieron las notas del orador"))
         if (presupuesto.truncado) {
@@ -66,7 +67,7 @@ class LectorOdp : LectorDocumento {
         var hayNotas = false
             private set
 
-        private val tabla = OficinaTablaOdf(presupuesto, limites.maxBloques)
+        private val tabla = OficinaTablaOdf(presupuesto)
         private var profundidad = 0
         private var ignorar = 0
         private var paginas = 0
@@ -132,19 +133,17 @@ class LectorOdp : LectorDocumento {
                     parrafo = StringBuilder()
                     profundidadParrafo = profundidad
                 }
-                "s" -> parrafo?.append(" ".repeat((XmlSeguro.atributo(a, "c")?.toIntOrNull() ?: 1).coerceIn(0, 10_000)))
-                "tab" -> parrafo?.append('\t')
-                "line-break" -> parrafo?.append('\n')
+                "s" -> parrafo?.let { oficinaAnexarRepetido(it, ' ', (XmlSeguro.atributo(a, "c")?.toIntOrNull() ?: 1).coerceIn(0, 10_000), presupuesto) }
+                "tab" -> parrafo?.let { oficinaAnexar(it, "\t", presupuesto) }
+                "line-break" -> parrafo?.let { oficinaAnexar(it, "\n", presupuesto) }
             }
         }
 
         override fun characters(ch: CharArray, start: Int, length: Int) {
             if (ignorar > 0) return
             val p = parrafo ?: return
-            for (i in start until start + length) {
-                val c = ch[i]
-                p.append(if (c == '\n' || c == '\r' || c == '\t') ' ' else c)
-            }
+            val s = String(ch, start, length).replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+            oficinaAnexar(p, s, presupuesto)
         }
 
         override fun endElement(uri: String?, localName: String?, qName: String?) {

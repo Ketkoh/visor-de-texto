@@ -1,6 +1,8 @@
 package io.github.cake.visordetexto.core.documento.lectores
 
+import io.github.cake.visordetexto.core.documento.Aviso
 import io.github.cake.visordetexto.core.documento.Celda
+import io.github.cake.visordetexto.core.documento.CodigoAviso
 import io.github.cake.visordetexto.core.documento.CodigoError
 import io.github.cake.visordetexto.core.documento.Limites
 import io.github.cake.visordetexto.core.documento.Tabla
@@ -12,12 +14,63 @@ import org.xml.sax.helpers.DefaultHandler
 /** Columna máxima (exclusiva) que aceptan los lectores de hojas de cálculo (límite de ODS y XLSX). */
 internal const val oficinaMaxColumnas = 1_048_576
 
+/** Columnas que se conservan por tabla; las siguientes se descartan con aviso. */
+internal const val oficinaColumnasVisibles = 1000
+
+/** Caracteres máximos por párrafo o celda en ODS y ODP. */
+internal const val oficinaMaxTexto = 100_000
+
+/** Agrega [texto] a [destino] sin pasar de [oficinaMaxTexto]; lo que sobra se descarta y se anota. */
+internal fun oficinaAnexar(destino: StringBuilder, texto: String, presupuesto: OficinaPresupuesto) {
+    val libre = oficinaMaxTexto - destino.length
+    if (texto.length <= libre) {
+        destino.append(texto)
+    } else {
+        if (libre > 0) destino.append(texto, 0, libre)
+        presupuesto.textoCortado = true
+    }
+}
+
+/** Como [oficinaAnexar] pero repite [c] [veces] veces sin crear el texto completo. */
+internal fun oficinaAnexarRepetido(destino: StringBuilder, c: Char, veces: Int, presupuesto: OficinaPresupuesto) {
+    val libre = maxOf(0, oficinaMaxTexto - destino.length)
+    val n = minOf(veces, libre)
+    for (i in 0 until n) destino.append(c)
+    if (veces > n) presupuesto.textoCortado = true
+}
+
+/** Avisos comunes de las hojas y tablas OpenDocument/XLSX: texto cortado y columnas descartadas. */
+internal fun oficinaAvisosComunes(presupuesto: OficinaPresupuesto): List<Aviso> {
+    val r = ArrayList<Aviso>()
+    if (presupuesto.textoCortado) {
+        r.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "Se cortó el texto de algunos párrafos o celdas al superar $oficinaMaxTexto caracteres"))
+    }
+    if (presupuesto.columnasTotales > oficinaColumnasVisibles) {
+        r.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "Se muestran $oficinaColumnasVisibles de ${presupuesto.columnasTotales} columnas"))
+    }
+    return r
+}
+
 /**
  * Presupuesto de bloques de un documento. Cuenta bloques, filas, celdas y elementos contra
  * `maxBloques`. Una vez agotado, [gastar] devuelve `false` y deja [truncado] en `true`.
  */
 internal class OficinaPresupuesto(private val maximo: Int) {
     private var usado = 0L
+
+    /** Unidades que todavía se pueden gastar. */
+    val restante: Long get() = maxOf(0L, maximo - usado)
+
+    /** `true` si se descartó texto de algún párrafo o celda por superar [oficinaMaxTexto]. */
+    var textoCortado = false
+
+    /** Mayor ancho real (en columnas) visto en una tabla; sirve para avisar si se recortó a [oficinaColumnasVisibles]. */
+    var columnasTotales = 0
+
+    /** Cobra [n] unidades sin comprobar el tope (ya se verificó que caben). */
+    fun cobrar(n: Long) {
+        usado += n
+    }
 
     /** `true` si se descartó contenido por falta de presupuesto. */
     var truncado = false
@@ -55,10 +108,11 @@ internal class OficinaFilaDispersa {
 
     /** Agrega [celda] en [columna], repetida [veces], gastando una unidad por celda. */
     fun agregar(columna: Long, celda: Celda, veces: Long, presupuesto: OficinaPresupuesto) {
+        presupuesto.columnasTotales = maxOf(presupuesto.columnasTotales, minOf(columna + veces, oficinaMaxColumnas.toLong()).toInt())
         var i = 0L
         while (i < veces) {
             val c = columna + i
-            if (c >= oficinaMaxColumnas) break
+            if (c >= oficinaColumnasVisibles) break
             if (!presupuesto.gastar(1)) break
             columnas.add(c.toInt())
             celdas.add(celda)
@@ -100,6 +154,7 @@ internal class OficinaConstructorHoja(private val presupuesto: OficinaPresupuest
             vacias(veces)
             return
         }
+        if (filas.isEmpty()) pendientes = 0 // las filas vacías iniciales se recortan
         var k = 0L
         while (k < pendientes) {
             if (!presupuesto.gastar(1)) {
@@ -118,22 +173,32 @@ internal class OficinaConstructorHoja(private val presupuesto: OficinaPresupuest
         }
     }
 
-    /** Construye la tabla sin filas ni columnas vacías al final, o `null` si no hay contenido. */
-    fun construir(maxCeldas: Int): Tabla? {
+    /**
+     * Construye la tabla sin filas ni columnas vacías al final, o `null` si no hay contenido.
+     * Las celdas de relleno de los huecos se cobran al presupuesto; si no caben, se cortan las filas.
+     */
+    fun construir(): Tabla? {
         var n = filas.size
         while (n > 0 && filas[n - 1].vacia) n--
         if (n == 0) return null
         var ancho = 0
         for (i in 0 until n) if (filas[i].ancho > ancho) ancho = filas[i].ancho
         if (ancho == 0) return null
-        val tope = maxOf(1, maxCeldas / ancho)
-        if (n > tope) {
-            n = tope
-            presupuesto.marcarTruncado()
+        val libre = presupuesto.restante
+        var relleno = 0L
+        var validas = 0
+        while (validas < n) {
+            val extra = (ancho - filas[validas].celdas.size).toLong()
+            if (relleno + extra > libre) break
+            relleno += extra
+            validas++
         }
+        if (validas < n) presupuesto.marcarTruncado()
+        if (validas == 0) return null
+        presupuesto.cobrar(relleno)
         val vacio = Celda(emptyList())
-        val salida = ArrayList<List<Celda>>(n)
-        for (i in 0 until n) salida.add(filas[i].alineada(ancho, vacio))
+        val salida = ArrayList<List<Celda>>(validas)
+        for (i in 0 until validas) salida.add(filas[i].alineada(ancho, vacio))
         return Tabla(salida, false)
     }
 }
@@ -142,7 +207,8 @@ internal class OficinaConstructorHoja(private val presupuesto: OficinaPresupuest
  * Lógica común de las tablas OpenDocument (ODS y ODP): filas y columnas repetidas sin crear
  * objetos para las vacías. Solo la tabla de primer nivel produce filas; las anidadas se aplanan.
  */
-internal class OficinaTablaOdf(private val presupuesto: OficinaPresupuesto, private val maxCeldas: Int) {
+internal class OficinaTablaOdf(private val presupuesto: OficinaPresupuesto) {
+    private var largoCelda = 0
     private var hoja = OficinaConstructorHoja(presupuesto)
     private var profundidad = 0
     private var fila: OficinaFilaDispersa? = null
@@ -173,11 +239,21 @@ internal class OficinaTablaOdf(private val presupuesto: OficinaPresupuesto, priv
         if (profundidad != 1 || fila == null) return
         celdaRepetida = oficinaRepeticion(XmlSeguro.atributo(a, "number-columns-repeated"))
         parrafos = ArrayList()
+        largoCelda = 0
     }
 
     /** Agrega un párrafo de texto a la celda abierta. */
     fun parrafo(texto: String) {
-        if (texto.isNotEmpty()) parrafos?.add(texto)
+        val lista = parrafos ?: return
+        if (texto.isEmpty()) return
+        val libre = oficinaMaxTexto - largoCelda - (if (lista.isEmpty()) 0 else 1)
+        if (libre <= 0) {
+            presupuesto.textoCortado = true
+            return
+        }
+        val t = if (texto.length > libre) texto.substring(0, libre).also { presupuesto.textoCortado = true } else texto
+        largoCelda += t.length + (if (lista.isEmpty()) 0 else 1)
+        lista.add(t)
     }
 
     fun finCelda() {
@@ -206,7 +282,7 @@ internal class OficinaTablaOdf(private val presupuesto: OficinaPresupuesto, priv
         if (profundidad != 0) return null
         fila = null
         parrafos = null
-        return hoja.construir(maxCeldas)
+        return hoja.construir()
     }
 }
 

@@ -62,12 +62,14 @@ class LectorPptx : LectorDocumento {
         val presupuesto = OficinaPresupuesto(limites.maxBloques)
         val bloques = ArrayList<Bloque>()
         var hayImagenes = false
-        for ((i, ruta) in rutas.withIndex()) {
+        var emitidas = 0
+        for (ruta in rutas) {
             val bytes = zip.contenidos[ruta] ?: continue
             if (!presupuesto.gastar(1)) break
             val m = ManejadorDiapositiva(presupuesto, limites.maxProfundidad)
             XmlSeguro.analizar(bytes, m)
-            val texto = "Diapositiva ${i + 1}"
+            emitidas++
+            val texto = "Diapositiva $emitidas"
             val titulo = m.titulo
             bloques.add(Encabezado(2, listOf(Tramo(if (titulo.isNullOrBlank()) texto else "$texto: $titulo"))))
             bloques.addAll(m.bloques)

@@ -64,12 +64,13 @@ class LectorXlsx : LectorDocumento {
             bloques.add(Encabezado(2, listOf(Tramo(nombre))))
             val m = ManejadorHoja(presupuesto, compartidas, limites.maxProfundidad)
             XmlSeguro.analizar(bytes, m)
-            val tabla = m.hoja.construir(limites.maxBloques)
+            val tabla = m.hoja.construir()
             if (tabla != null) bloques.add(tabla)
             if (presupuesto.truncado) break
         }
 
         val avisos = ArrayList<Aviso>()
+        avisos.addAll(oficinaAvisosComunes(presupuesto))
         avisos.add(Aviso(CodigoAviso.ESTILO_SIMPLIFICADO, "Las fechas y formatos de número se muestran sin formato"))
         if (presupuesto.truncado) {
             avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "El documento se cortó al alcanzar el máximo de bloques"))
@@ -105,6 +106,9 @@ class LectorXlsx : LectorDocumento {
                 "rPh" -> if (fonetico > 0) fonetico--
                 "si" -> {
                     enSi = false
+                    if (salida.size >= MAX_COMPARTIDAS) {
+                        throw ErrorLectura(CodigoError.LIMITE_EXCEDIDO, "Demasiadas cadenas compartidas")
+                    }
                     salida.add(texto.toString())
                 }
             }
@@ -222,5 +226,6 @@ class LectorXlsx : LectorDocumento {
         const val RELS = "xl/_rels/workbook.xml.rels"
         const val COMPARTIDAS = "xl/sharedStrings.xml"
         const val HOJAS = "xl/worksheets/"
+        const val MAX_COMPARTIDAS = 1_000_000
     }
 }
