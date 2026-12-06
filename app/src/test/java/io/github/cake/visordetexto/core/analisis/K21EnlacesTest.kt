@@ -167,4 +167,28 @@ class K21EnlacesTest {
         for (n in listOf("banco.com", "banco.mx", "pagos.io")) {
             assertTrue(n, "K21_TEXTO_DISTINTO" in codigos(n, "https://malo.example/"))
         }
+    }
+    @Test
+    fun K21_R3_barrasRaras() {
+        for (u in listOf("https:/malo.example", "https:///malo.example", "https:/\\malo.example", "http:\\\\malo.example")) {
+            assertTrue(u, "K21_TEXTO_DISTINTO" in codigos("www.banco.com", u))
+        }
+        assertTrue("K21_USUARIO_EN_URL" in codigos("x", "https:/banco.com@malo.example/"))
+    }
+
+    @Test
+    fun K21_R3_textoConPalabrasAlrededor() {
+        assertTrue(codigos("www.ejemplo.com para mas informacion", "https://ejemplo.com/").isEmpty())
+        assertTrue(codigos("https://ejemplo.com y mas", "https://ejemplo.com/").isEmpty())
+        assertTrue("K21_TEXTO_DISTINTO" in codigos("Visita www.banco.com.", "https://malo.example/"))
+        assertTrue(codigos("www.banco.com.", "https://banco.com/").isEmpty())
+    }
+
+    @Test
+    fun K21_R3_peligroNoSePierde() {
+        val bloques = (1..1000).map { enl("x", "http://10.0.${it / 250}.${it % 250}/") }.toMutableList<Bloque>()
+        bloques.add(enl("x", "javascript:alert(1)"))
+        val r = detectar(*bloques.toTypedArray())
+        assertTrue(r.any { it.codigo == "K21_ESQUEMA_PELIGROSO" })
+        assertEquals(50, r.size)
     }}

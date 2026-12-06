@@ -22,6 +22,7 @@ class DetectorEnlaces : DetectorDocumento {
 
     override fun detectar(documento: Documento): List<Hallazgo> {
         val grupos = LinkedHashMap<String, K21Grupo>()
+        val porGravedad = IntArray(Gravedad.values().size)
         try {
             recorrer(documento) { enlace ->
                 for (s in evaluar(enlace)) {
@@ -29,8 +30,23 @@ class DetectorEnlaces : DetectorDocumento {
                     val g = grupos[clave]
                     if (g != null) {
                         g.ocurrencias++
-                    } else if (grupos.size < MAX_CLAVES) {
+                    } else {
+                        if (grupos.size >= MAX_CLAVES) {
+                            // Cupo lleno: solo entra si es más grave que la menor gravedad guardada.
+                            val menor = porGravedad.indexOfFirst { it > 0 }
+                            if (s.gravedad.ordinal <= menor) continue
+                            val iter = grupos.entries.iterator()
+                            while (iter.hasNext()) {
+                                val e = iter.next()
+                                if (e.value.senal.gravedad.ordinal == menor) {
+                                    iter.remove()
+                                    porGravedad[menor]--
+                                    break
+                                }
+                            }
+                        }
                         grupos[clave] = K21Grupo(s, enlace.ubicacion)
+                        porGravedad[s.gravedad.ordinal]++
                     }
                 }
             }
@@ -159,12 +175,17 @@ private fun analizar(limpia: String): K21UrlAnalizada {
             resto = limpia.substring(i + 1)
         }
     }
-    if (!resto.startsWith("//") && !resto.startsWith("\\\\")) {
+    var inicio = 2
+    if (esquema != null && esquema in ESQUEMAS_CON_AUTORIDAD && resto.isNotEmpty() && (resto[0] == '/' || resto[0] == '\\')) {
+        // Los navegadores aceptan cualquier mezcla de "/" y "\" tras ":" (https:/x, https:///x).
+        inicio = 0
+        while (inicio < resto.length && (resto[inicio] == '/' || resto[inicio] == '\\')) inicio++
+    } else if (!resto.startsWith("//") && !resto.startsWith("\\\\")) {
         return K21UrlAnalizada(esquema, false, false, "")
     }
-    var fin = 2
+    var fin = inicio
     while (fin < resto.length && resto[fin] != '/' && resto[fin] != '?' && resto[fin] != '#' && resto[fin] != '\\') fin++
-    val autoridad = resto.substring(2, fin)
+    val autoridad = resto.substring(inicio, fin)
     val arroba = autoridad.lastIndexOf('@')
     val sinUsuario = if (arroba >= 0) autoridad.substring(arroba + 1) else autoridad
     val host = quitarPuerto(sinUsuario).lowercase(Locale.ROOT).trimEnd('.')
@@ -183,6 +204,7 @@ private fun quitarPuerto(h: String): String {
 }
 
 private val ESQUEMAS_PELIGROSOS = setOf("javascript", "vbscript", "data", "file")
+private val ESQUEMAS_CON_AUTORIDAD = setOf("http", "https", "ftp", "ws", "wss")
 private val ESQUEMAS_IGNORADOS = setOf("mailto", "tel")
 private val ACORTADORES = setOf(
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "cutt.ly", "rebrand.ly", "buff.ly", "shorturl.at",
@@ -256,19 +278,45 @@ private fun pareceDireccion(t: String): Boolean {
     return tld.length in 2..24 && tld.all { it.isLetter() } && esTldAceptado(tld.lowercase(Locale.ROOT))
 }
 
+private fun cabeHostTexto(c: Char) = c.isLetterOrDigit() || c == '-' || c == '.' || c == '_' || c == ':' || c == '@' || c == '[' || c == ']' || c == '%'
+
+private fun quitarPuntuacionFinal(s: String): String = s.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '»', '"')
+
+/** Busca en el texto visible una dirección: "http(s)://" o "www." al inicio de una palabra, o el texto entero con forma de dominio. */
+private fun direccionEnTexto(t: String): String? {
+    val bajo = t.lowercase(Locale.ROOT)
+    if (bajo.length == t.length) {
+        var mejor = -1
+        for (marca in listOf("https://", "http://", "www.")) {
+            var d = bajo.indexOf(marca)
+            while (d >= 0) {
+                if (d == 0 || !bajo[d - 1].isLetterOrDigit()) {
+                    if (mejor < 0 || d < mejor) mejor = d
+                    break
+                }
+                d = bajo.indexOf(marca, d + 1)
+            }
+        }
+        if (mejor >= 0) return t.substring(mejor)
+    }
+    return if (pareceDireccion(t)) t else null
+}
+
 private fun hostDelTexto(t: String): String {
     val bajo = t.lowercase(Locale.ROOT)
     val base = if (bajo.startsWith("http://") || bajo.startsWith("https://")) {
         val r = bajo.substring(bajo.indexOf("://") + 3)
         var fin = 0
         while (fin < r.length && r[fin] != '/' && r[fin] != '?' && r[fin] != '#' && r[fin] != '\\') fin++
-        r.substring(0, fin).substringAfterLast('@')
+        r.substring(0, fin)
     } else {
         cabeza(bajo)
     }
-    return quitarPuerto(base).trimEnd('.')
+    var corte = 0
+    while (corte < base.length && cabeHostTexto(base[corte])) corte++
+    val h = quitarPuntuacionFinal(base.substring(0, corte)).substringAfterLast('@')
+    return quitarPuerto(h).trimEnd('.')
 }
-
 private fun escritura(cp: Int): Character.UnicodeScript? =
     try {
         Character.UnicodeScript.of(cp)
@@ -339,8 +387,9 @@ private fun evaluar(enlace: K21EnlaceVisible): List<K21Senal> {
         )
     }
     val textoVisible = texto.trim()
-    if (host.isNotEmpty() && pareceDireccion(textoVisible)) {
-        val th = hostDelTexto(textoVisible)
+    val candidata = if (host.isNotEmpty()) direccionEnTexto(textoVisible) else null
+    if (candidata != null) {
+        val th = hostDelTexto(candidata)
         if (th.isNotEmpty() && dominioRegistrable(th) != dominioRegistrable(host)) {
             agregar(
                 "K21_TEXTO_DISTINTO", Gravedad.PELIGRO, "El texto del enlace no coincide con su destino",
