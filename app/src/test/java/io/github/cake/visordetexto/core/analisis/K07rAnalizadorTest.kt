@@ -238,4 +238,41 @@ class K07rAnalizadorTest {
         assertTrue(r.completo)
         assertNull(r.hallazgos.firstOrNull())
     }
+
+    // ---- Ronda 2: la entrada cerrada por el detector no se vuelve a leer ----
+
+    private class FlujoQueFallaTrasCerrar(tam: Int) : ByteArrayInputStream(ByteArray(tam)) {
+        var cerrado = false
+        override fun read(): Int { if (cerrado) throw IOException("cerrado"); return super.read() }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (cerrado) throw IOException("cerrado")
+            return super.read(b, off, len)
+        }
+        override fun close() { cerrado = true }
+    }
+
+    private fun correrCerrando(tam: Int, aLeer: Int): ResultadoAnalisis {
+        val det = DetArch { e -> e.use { it.readNBytes(aLeer) }; emptyList() }
+        return Analizador(emptyList(), listOf(det), maxBytesArchivo = 1000)
+            .analizar(FormatoDocumento.DOCX, null, { FlujoQueFallaTrasCerrar(tam) })
+    }
+
+    @Test
+    fun K07r_entradaAcotada_detectorQueCierraTrasLeerElLimiteExacto() {
+        val r = correrCerrando(1000, 1000)
+        assertEquals(0, r.hallazgos.size)
+        assertTrue(r.completo)
+        val r2 = correrCerrando(5000, 1000)
+        assertEquals(0, r2.hallazgos.count { it.codigo == "MOTOR_DETECTOR_FALLO" })
+        assertEquals(1, r2.hallazgos.count { it.codigo == "MOTOR_ARCHIVO_CORTADO" })
+    }
+
+    @Test
+    fun K07r_entradaAcotada_detectorQueCierraTrasIntentarLeerMasDelLimite() {
+        val r = correrCerrando(5000, 3000)
+        assertEquals(0, r.hallazgos.count { it.codigo == "MOTOR_DETECTOR_FALLO" })
+        assertEquals(1, r.hallazgos.count { it.codigo == "MOTOR_ARCHIVO_CORTADO" })
+        val r2 = correrCerrando(1000, 3000)
+        assertEquals(0, r2.hallazgos.size)
+    }
 }

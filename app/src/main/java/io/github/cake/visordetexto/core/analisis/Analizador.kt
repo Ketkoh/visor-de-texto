@@ -137,38 +137,44 @@ class Analizador(
 
 /**
  * Entrada acotada a [limite] bytes. Si el archivo tiene más, [seCorto] devuelve verdadero. Con
- * exactamente [limite] bytes no se considera cortado.
+ * exactamente [limite] bytes no se considera cortado. El byte extra se sondea dentro de read() en cuanto
+ * se alcanza el límite; [seCorto] nunca lee del flujo, así que es seguro llamarlo tras cerrar.
  */
 internal class EntradaAcotada(private val base: InputStream, private val limite: Long) : InputStream() {
     private var leidos = 0L
-    private var cortado: Boolean? = null
+    private var cortado = false
+    private var sondeado = false
+    private var cerrado = false
 
-    /** Verdadero si el archivo tenía más bytes que el límite. Consulta un byte más si hace falta. */
-    fun seCorto(): Boolean {
-        cortado?.let { return it }
-        if (leidos < limite) return false
-        val hayMas = base.read() != -1
-        cortado = hayMas
-        return hayMas
+    fun seCorto(): Boolean = cortado
+
+    private fun sondearSiLlego() {
+        if (sondeado || cerrado || leidos < limite) return
+        sondeado = true
+        cortado = base.read() != -1
     }
 
     override fun read(): Int {
-        if (leidos >= limite) { seCorto(); return -1 }
+        if (leidos >= limite) { sondearSiLlego(); return -1 }
         val b = base.read()
-        if (b >= 0) leidos++
+        if (b >= 0) { leidos++; sondearSiLlego() }
         return b
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         if (len == 0) return 0
-        if (leidos >= limite) { seCorto(); return -1 }
+        if (leidos >= limite) { sondearSiLlego(); return -1 }
         val permitido = minOf(len.toLong(), limite - leidos).toInt()
         val n = base.read(b, off, permitido)
-        if (n > 0) leidos += n
+        if (n > 0) { leidos += n; sondearSiLlego() }
         return n
     }
 
-    override fun available(): Int = minOf(base.available().toLong(), limite - leidos).toInt().coerceAtLeast(0)
+    override fun available(): Int =
+        if (cerrado) 0 else minOf(base.available().toLong(), limite - leidos).toInt().coerceAtLeast(0)
 
-    override fun close() = base.close()
+    override fun close() {
+        cerrado = true
+        base.close()
+    }
 }
