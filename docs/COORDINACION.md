@@ -21,6 +21,27 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 - Reglas: el manifest no declara permisos y tiene `allowBackup="false"`; `core/` no importa android.*; minSdk 24; Java 11.
 - Cambios locales sin commit: este archivo (movido de la raíz a docs/), docs/K-03.md y `.claude/agents/`.
 
+## Estado de main al 06-12 (K-44 fusionada; verificado por el coordinador)
+- main = `4e36c5e` (PR #24, K-44, CI verde). Antes, el PR #23 trajo el estado del 02-12.
+- **K-44:** dos rondas, ambas sobre la rama `k-44-integracion`.
+  - Ronda 1 (`0893a91`): el revisor Opus dio CAMBIOS REQUERIDOS, sin bloqueantes. Encontró 4 problemas importantes: el visor PDF y el de texto no se cerraban al cambiar de vista, tablas muy anchas y líneas enormes en código.
+  - Ronda 2 (`b03d910`): se corrigieron los 4 importantes y 6 de los menores. El coordinador autorizó agregar `cerrar()` a VisorPdfViewModel y `cerrarArchivo()` a VisorViewModel, sin otros cambios en esos archivos. El coordinador leyó el diff; no hubo segunda revisión de Opus.
+- **Pruebas unitarias:** 396 en total (360 + 36 de K44), 385 ejecutadas, 0 fallos, 11 saltadas. Las corrió el coordinador.
+- **Pruebas instrumentadas:** 13 de 13 OK en el Medium Phone API 37 (las corrió Camilo; el coordinador leyó el XML). K13: 2, K14: 3, K44: 4, K45: 3, más la de ejemplo.
+- **PDF de K-45, revisión visual:** cumple los 8 puntos (N0, Camilo, 03-12).
+- **Prueba manual de K-44 en el emulador** (N0, Camilo, 06-12):
+  - Funcionaron TXT (sin cambios), PDF, DOCX (las 3 conversiones, con el aviso de fidelidad y la franja de avisos), HTML, CSV, JSON y MD.
+  - Funcionaron la rotación, los cambios rápidos de archivo y abrir desde la app Archivos. El original conserva su tamaño y su fecha.
+  - **ODT sin probar a mano:** el archivo está en Descargas e indexado con el MIME correcto (el coordinador lo comprobó con adb), pero el explorador no lo mostró. Su lector sí pasa en el emulador (K14_android_odt).
+- **Formatos visibles en la app:** 8 de 9 (TXT, MD, HTML, CSV, JSON, DOCX, ODT y PDF). Falta RTF (K-43).
+- **Conversiones visibles en la app:**
+  - DOCX y ODT a TXT, MD o PDF.
+  - HTML, CSV y JSON a TXT o MD.
+  - MD a TXT.
+- **Seguimiento nuevo:**
+  - Si se cambia de archivo justo cuando un PDF termina de abrirse, el renderizador puede quedar abierto hasta el próximo PDF. El caso ya existía en K-13.
+  - Un párrafo gigante de una sola línea no se trocea; solo se trocea el código.
+
 ## Estado de main al 02-12, 23:30 (verificado por el coordinador)
 - main = `536bf9e`. PR #15 a #22 fusionados con merge commit y CI verde (N0: Camilo; la ascendencia la verificó el coordinador con git).
 - **PR #20:** GitHub mostró conflictos por bases cruzadas (K-41 nació de una versión intermedia de K-03). Se resolvió integrando main en K-41 (`c729d77`) y K-41 en K-42 (`bb07bde`).
