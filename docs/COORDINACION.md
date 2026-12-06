@@ -48,6 +48,23 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 2. K-14b, K-11b y K-12 van en paralelo. Cada una crea solo sus archivos de lector y de prueba.
 3. La conexión en `lectorPara` la hace el coordinador al final; es un cambio trivial.
 
+### Ola 1: ramas listas (verificadas por el coordinador; falta el PR de Camilo)
+
+| Tarjeta | Rama @ commit | Pruebas (total / saltadas / fallos) | Revisión |
+|---|---|---|---|
+| K-46 | k-46-formatos-nuevos @ baac4dd | 454 / 11 / 0 | Leída por el coordinador (solo enum, detección, rutas y MIME) |
+| K-11b XML | k-11b-xml @ fc7c36d | 471 / 11 / 0 | Sonnet: CAMBIOS REQUERIDOS (DOCTYPE repetidos cuadráticos, salida sin tope) → corregido en ronda 2 |
+| K-12 ZIP | k-12-zip @ c87072a | 479 / 11 / 0 | Sonnet: CAMBIOS REQUERIDOS (nombres sin tope, falso positivo .js) → corregido. Decisión del coordinador: lectura en flujo con ventana de 16 MiB y tope de 4 GiB |
+| K-14b XLSX, ODS, PPTX y ODP | k-14b-hojas-presentaciones @ 7b82309 | 477 / 11 / 0 | Sonnet: CAMBIOS REQUERIDOS (text:s sin tope, relleno no cobrado) → corregido. Tope de 1000 columnas |
+| K-46b conexión | k-46b-conexion @ 689781c (une las 3 anteriores) | **519 / 11 / 0**; assembleDebug y compileDebugAndroidTestKotlin OK | Cambio trivial del coordinador: `lectorPara` y tope de vista ZIP a 2 GiB |
+
+- Cuenta: 454 + 17 (K11b) + 25 (K12) + 23 (K14b) = 519.
+- Orden de fusión: K-46 → K-11b → K-12 → K-14b → K-46b.
+- Seguimiento:
+  - XmlSeguro crea un parser por archivo, así que un XLSX con 2000 hojas tarda 3,6 s. Se aceptó porque no es un archivo realista.
+  - Fechas de XLSX: se muestran como número serial, con aviso.
+  - detectarFormatoZip descomprime hasta 200 MiB en un ZIP genérico antes de listarlo.
+
 ## Estado de main al 06-12 (K-44 fusionada; verificado por el coordinador)
 - main = `4e36c5e` (PR #24, K-44, CI verde). Antes, el PR #23 trajo el estado del 02-12.
 - **K-44:** dos rondas, ambas sobre la rama `k-44-integracion`.
