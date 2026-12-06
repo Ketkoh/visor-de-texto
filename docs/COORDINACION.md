@@ -21,6 +21,33 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 - Reglas: el manifest no declara permisos y tiene `allowBackup="false"`; `core/` no importa android.*; minSdk 24; Java 11.
 - Cambios locales sin commit: este archivo (movido de la raíz a docs/), docs/K-03.md y `.claude/agents/`.
 
+## Plan extendido hasta el 14-12 (APROBADO por Camilo el 06-12)
+- **Contexto:** la entrega se movió al 14-12. Camilo pidió retomar las funciones de la tabla original que se habían omitido.
+- **Estado de main** antes de empezar: `ee792ae` (K-43 RTF en main, PR #25). 433 pruebas unitarias. 9 de 9 formatos del alcance visibles en la app. Prueba manual del RTF OK (N0, Camilo, 06-12).
+- **Regla del plan:** cada ola queda completa al fusionarse, así que se puede parar al final de cualquier ola. El recorte empieza por la última. El informe tiene día fijo.
+
+| Ola | Fechas | Tarjetas | RF | Librerías |
+|---|---|---|---|---|
+| 0 | 07-12 | Pruebas de Camilo: búsqueda (RF-07) y ODT en el Redmi | RF-07 | — |
+| 1 | 07–08-12 | K-46 (preparación de formatos), K-14b (XLSX, ODS, PPTX, ODP), K-11b (XML), K-12 (ZIP sin extraer) | E4, RF-14, RF-08 | ninguna |
+| 2 | 09–10-12 | K-07r (hallazgos y panel Análisis; RF-05 reducido), K-20 (texto camuflado), K-21 (enlaces engañosos), K-22 (scripts y macros) | RF-05, RF-10, RF-12, RF-21 | ninguna |
+| 3 | 11-12 | K-16 (reparar caracteres), K-23 (narrador TTS), K-19 (metadatos: ver; quitar en una copia) | RF-11, RF-01, RF-02 | ninguna |
+| 4 | 12-12 | K-24 (edición mínima, guarda copia), K-25 (ortografía del sistema) | RF-19, RF-18 | ninguna |
+| Fija | 13–14-12 | K-09 (licencias), K-32 (informe final) | — | — |
+
+**Fuera del plan:**
+- **K-28:** necesita INTERNET; descartada.
+- **K-27:** necesita modelos grandes; descartada.
+- **K-29 y K-30 (OCR):** necesitarían Tesseract más sus datos de idioma; solo entran si sobra tiempo y Camilo aprueba la librería.
+- **K-31 (Magika):** necesita ONNX Runtime; descartada.
+- **K-12:** 7z necesitaría commons-compress, que no está aprobada. RAR tiene una licencia incompatible con AGPL. Solo se hace ZIP.
+- **Ya cubiertas:** K-10, K-26 y K-06 (esta se absorbe en el panel de K-07r).
+
+**Organización de la ola 1** (evita choques en archivos compartidos):
+1. K-46 va sola. Agrega los formatos al enum, la detección, las rutas y el manifest. Deja `lectorPara` en null para los formatos nuevos.
+2. K-14b, K-11b y K-12 van en paralelo. Cada una crea solo sus archivos de lector y de prueba.
+3. La conexión en `lectorPara` la hace el coordinador al final; es un cambio trivial.
+
 ## Estado de main al 06-12 (K-44 fusionada; verificado por el coordinador)
 - main = `4e36c5e` (PR #24, K-44, CI verde). Antes, el PR #23 trajo el estado del 02-12.
 - **K-44:** dos rondas, ambas sobre la rama `k-44-integracion`.
