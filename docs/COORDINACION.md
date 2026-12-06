@@ -32,7 +32,11 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 - **Prueba manual de K-44 en el emulador** (N0, Camilo, 06-12):
   - Funcionaron TXT (sin cambios), PDF, DOCX (las 3 conversiones, con el aviso de fidelidad y la franja de avisos), HTML, CSV, JSON y MD.
   - Funcionaron la rotación, los cambios rápidos de archivo y abrir desde la app Archivos. El original conserva su tamaño y su fecha.
-  - **ODT sin probar a mano:** el archivo está en Descargas e indexado con el MIME correcto (el coordinador lo comprobó con adb), pero el explorador no lo mostró. Su lector sí pasa en el emulador (K14_android_odt).
+  - **ODT sin probar a mano (limitación del entorno de prueba):**
+    - El archivo `muestra_visor.odt` (2462 bytes) está en `/sdcard/Download`, y MediaStore lo registra con `application/vnd.oasis.opendocument.text`. El coordinador lo comprobó con `adb shell ls` y `content query`.
+    - Aun así, el explorador del emulador no lo muestra. Camilo probó refrescar, reiniciar el emulador y volver a copiarlo (N0, 06-12). No se conoce la causa y no se atribuye a la app.
+    - Evidencia que sí existe: el lector ODT pasa en el emulador (K14_android_odt_encabezadoSpanListaTablaEnlaceYEspacios). El enrutado ODT → bloques y las conversiones ODT → TXT, MD y PDF pasan en pruebas unitarias (K44_*). Falta ver el ODT en la pantalla de la app.
+    - Pendiente: probarlo en el Redmi, o sacar el ODT del corpus si no se consigue.
 - **Formatos visibles en la app:** 8 de 9 (TXT, MD, HTML, CSV, JSON, DOCX, ODT y PDF). Falta RTF (K-43).
 - **Conversiones visibles en la app:**
   - DOCX y ODT a TXT, MD o PDF.
