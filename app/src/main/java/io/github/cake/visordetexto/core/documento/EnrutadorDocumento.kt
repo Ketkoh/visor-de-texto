@@ -5,14 +5,23 @@ import io.github.cake.visordetexto.core.documento.lectores.LectorDocx
 import io.github.cake.visordetexto.core.documento.lectores.LectorHtml
 import io.github.cake.visordetexto.core.documento.lectores.LectorJson
 import io.github.cake.visordetexto.core.documento.lectores.LectorMarkdown
+import io.github.cake.visordetexto.core.documento.lectores.LectorOdp
+import io.github.cake.visordetexto.core.documento.lectores.LectorOds
 import io.github.cake.visordetexto.core.documento.lectores.LectorOdt
+import io.github.cake.visordetexto.core.documento.lectores.LectorPptx
 import io.github.cake.visordetexto.core.documento.lectores.LectorRtf
+import io.github.cake.visordetexto.core.documento.lectores.LectorXlsx
+import io.github.cake.visordetexto.core.documento.lectores.LectorXml
+import io.github.cake.visordetexto.core.documento.lectores.LectorZip
 
 /** Tope para mostrar DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX y ODP con formato: 20 MiB. */
 const val LIMITE_VISTA_OFICINA_BYTES: Long = 20L * 1024 * 1024
 
-/** Tope para mostrar un ZIP como lista de archivos: 50 MiB. */
-const val LIMITE_VISTA_ZIP_BYTES: Long = 50L * 1024 * 1024
+/**
+ * Tope para mostrar un ZIP como lista de archivos: 2 GiB. LectorZip lee en flujo y solo guarda los
+ * últimos 16 MiB (donde está el directorio central), así que el tope acota el tiempo de lectura, no la memoria.
+ */
+const val LIMITE_VISTA_ZIP_BYTES: Long = 2L * 1024 * 1024 * 1024
 
 /** Tope para mostrar CSV, JSON y XML con formato: 5 MiB. */
 const val LIMITE_VISTA_DATOS_BYTES: Long = 5L * 1024 * 1024
@@ -37,7 +46,7 @@ enum class VistaDestino {
 
 /**
  * Decide qué pantalla usar. Un tamaño igual al tope todavía entra; un byte más no.
- * DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX y ODP (tope 20 MiB) y ZIP (tope 50 MiB) por encima de su tope
+ * DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX y ODP (tope 20 MiB) y ZIP (tope 2 GiB) por encima de su tope
  * dan [VistaDestino.DEMASIADO_GRANDE]; MD (1 MiB), CSV, JSON y XML (5 MiB) por encima del suyo van a
  * [VistaDestino.TEXTO]. TXT y `null` van a texto.
  *
@@ -111,7 +120,7 @@ fun nombreSalida(nombreOriginal: String?, destino: FormatoDocumento): String {
     return base + "." + extensionDe(destino)
 }
 
-/** Lector de [formato], o `null` si todavía no hay lector (TXT, PDF, XLSX, ODS, PPTX, ODP, XML, ZIP). Cada llamada crea uno nuevo. */
+/** Lector de [formato], o `null` si no hay lector (TXT y PDF tienen visor propio). Cada llamada crea uno nuevo. */
 fun lectorPara(formato: FormatoDocumento?): LectorDocumento? = when (formato) {
     FormatoDocumento.DOCX -> LectorDocx()
     FormatoDocumento.ODT -> LectorOdt()
@@ -120,9 +129,13 @@ fun lectorPara(formato: FormatoDocumento?): LectorDocumento? = when (formato) {
     FormatoDocumento.JSON -> LectorJson()
     FormatoDocumento.MD -> LectorMarkdown()
     FormatoDocumento.RTF -> LectorRtf()
-    FormatoDocumento.TXT, FormatoDocumento.PDF,
-    FormatoDocumento.XLSX, FormatoDocumento.ODS, FormatoDocumento.PPTX, FormatoDocumento.ODP,
-    FormatoDocumento.XML, FormatoDocumento.ZIP, null -> null
+    FormatoDocumento.XLSX -> LectorXlsx()
+    FormatoDocumento.ODS -> LectorOds()
+    FormatoDocumento.PPTX -> LectorPptx()
+    FormatoDocumento.ODP -> LectorOdp()
+    FormatoDocumento.XML -> LectorXml()
+    FormatoDocumento.ZIP -> LectorZip()
+    FormatoDocumento.TXT, FormatoDocumento.PDF, null -> null
 }
 
 /** Mensaje en español para el usuario según el motivo del fallo de lectura. */

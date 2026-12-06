@@ -6,7 +6,9 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class K46FormatosNuevosTest {
@@ -151,10 +153,11 @@ class K46FormatosNuevosTest {
         assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.XML, 1))
     }
 
-    @Test fun K46_decidirVista_zipTope50MiB() {
-        assertEquals(50 * mb, LIMITE_VISTA_ZIP_BYTES)
-        assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.ZIP, 50 * mb))
-        assertEquals(VistaDestino.DEMASIADO_GRANDE, decidirVista(FormatoDocumento.ZIP, 50 * mb + 1))
+    @Test fun K46_decidirVista_zipTope2GiB() {
+        val gib = 1024 * mb
+        assertEquals(2 * gib, LIMITE_VISTA_ZIP_BYTES)
+        assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.ZIP, 2 * gib))
+        assertEquals(VistaDestino.DEMASIADO_GRANDE, decidirVista(FormatoDocumento.ZIP, 2 * gib + 1))
         assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.ZIP, 0))
     }
 
@@ -173,7 +176,11 @@ class K46FormatosNuevosTest {
         )
     }
 
-    @Test fun K46_lectorPara_losSeisNuevosAunNoTienenLector() {
-        for (f in nuevos) assertNull("$f", lectorPara(f))
+    @Test fun K46_lectorPara_losSeisNuevosTienenSuLector() {
+        for (f in nuevos) {
+            val lector = lectorPara(f)
+            assertNotNull("$f", lector)
+            assertTrue("$f", f in lector!!.formatos)
+        }
     }
 }
