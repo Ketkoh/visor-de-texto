@@ -55,15 +55,23 @@ class LectorXml : LectorDocumento {
         }
 
         val avisos = ArrayList<Aviso>()
-        val texto = decodificar(bytes, avisos)
+        val original = decodificar(bytes, avisos)
+        val texto = original.replace("\r\n", "\n").replace('\r', '\n')
         val tokens = Tokens()
         val estado = analizar(texto, limites.maxProfundidad, tokens)
 
         var titulo: String? = null
-        var salida = texto
+        var salida = original
         when (estado) {
             Estado.OK -> {
-                salida = reindentar(texto, tokens)
+                val r = reindentar(texto, tokens, maxOf(4L * texto.length, 1_000_000L))
+                if (r != null) {
+                    salida = r
+                } else {
+                    avisos.add(
+                        Aviso(CodigoAviso.LIMITE_ALCANZADO, "La salida reindentada sería demasiado grande; se muestra sin formato"),
+                    )
+                }
                 titulo = tokens.raiz
             }
             Estado.MAL_FORMADO -> {
@@ -84,7 +92,7 @@ class LectorXml : LectorDocumento {
             avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "Contiene declaraciones de entidades (no se procesan)"))
         }
         return ResultadoLectura.Exito(
-            Documento(Metadatos(FormatoDocumento.XML, titulo), listOf(BloqueCodigo(salida, "xml")), avisos),
+            Documento(Metadatos(FormatoDocumento.XML, titulo?.take(200)), listOf(BloqueCodigo(salida, "xml")), avisos),
         )
     }
 
@@ -148,7 +156,7 @@ class LectorXml : LectorDocumento {
             }
         }
         val t = String(bytes, inicio, bytes.size - inicio, charset!!)
-        return t.replace("\r\n", "\n").replace('\r', '\n')
+        return t
     }
 
     private fun esEspacio(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\r'
@@ -190,7 +198,16 @@ class LectorXml : LectorDocumento {
                 s.startsWith("<!DOCTYPE", pos) -> {
                     val f = finDoctype(s, pos)
                     if (f < 0) return Estado.MAL_FORMADO
-                    if (s.indexOf("<!ENTITY", pos).let { it in 0 until f }) t.hayEntidades = true
+                    if (!t.hayEntidades) {
+                        var k = pos
+                        while (k < f - 7) {
+                            if (s[k] == '<' && s.startsWith("<!ENTITY", k)) {
+                                t.hayEntidades = true
+                                break
+                            }
+                            k++
+                        }
+                    }
                     t.agregar(Tipo.CRUDO, pos, f)
                     pos = f
                 }
@@ -268,12 +285,13 @@ class LectorXml : LectorDocumento {
         return -1
     }
 
-    private fun reindentar(s: String, t: Tokens): String {
+    /** Devuelve el texto reindentado, o null si supera [maxSalida] caracteres. */
+    private fun reindentar(s: String, t: Tokens, maxSalida: Long): String? {
         val sb = StringBuilder(s.length + s.length / 8)
         var nivel = 0
 
         fun sangria(n: Int) {
-            for (k in 0 until n) sb.append("  ")
+            for (k in 0 until minOf(n, MAX_SANGRIA)) sb.append("  ")
         }
 
         fun linea(texto: String, n: Int) {
@@ -282,21 +300,12 @@ class LectorXml : LectorDocumento {
             sb.append(texto)
         }
 
-        /** Texto de varias líneas: primera línea con sangría, el resto tal cual, sin líneas en blanco. */
-        fun crudo(texto: String, n: Int) {
-            var primera = true
-            for (l in texto.split('\n')) {
-                if (l.isBlank()) continue
-                if (primera) linea(l.trimStart(), n) else {
-                    sb.append('\n')
-                    sb.append(l)
-                }
-                primera = false
-            }
-        }
+        /** Contenido tal cual; solo se indenta la primera línea. */
+        fun crudo(texto: String, n: Int) = linea(texto, n)
 
         var i = 0
         while (i < t.n) {
+            if (sb.length > maxSalida) return null
             val ini = t.ini[i]
             val fin = t.fin[i]
             when (t.tipo[i]) {
@@ -339,6 +348,7 @@ class LectorXml : LectorDocumento {
 
     private companion object {
         const val MAX_INLINE = 80
+        const val MAX_SANGRIA = 40
         val DECLARACION = Regex("^\\s*<\\?xml[^>]*?encoding\\s*=\\s*[\"']([^\"']+)[\"']")
     }
 }

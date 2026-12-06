@@ -130,4 +130,53 @@ class K11bLectorXmlTest {
         val r = LectorXml().leer(ByteArrayInputStream(ByteArray(100) { 'a'.code.toByte() }), Limites(maxBytesEntrada = 10))
         assertTrue(r is ResultadoLectura.Error)
     }
-}
+
+    @Test
+    fun K11b_doctypesRepetidosNoSonCuadraticos() {
+        val entrada = "<!DOCTYPE a>".repeat(400_000) + "<a/>"
+        val t0 = System.nanoTime()
+        leer(entrada)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("tardó $ms ms", ms < 2000)
+    }
+
+    @Test
+    fun K11b_salidaAcotadaConSangriaProfunda() {
+        val sb = StringBuilder("<b>".repeat(60))
+        while (sb.length < 5 * 1024 * 1024) sb.append("<b/>")
+        sb.append("</b>".repeat(60))
+        val entrada = sb.toString()
+        val t0 = System.nanoTime()
+        val d = leer(entrada)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("tardó $ms ms", ms < 3000)
+        assertTrue(texto(d).length <= 4L * entrada.length)
+        assertEquals(1, d.avisos.size)
+    }
+
+    @Test
+    fun K11b_crudoMultilineaSeConserva() {
+        val d = leer("<a><!--  x\n\n   y  --></a>")
+        assertEquals("<a>\n  <!--  x\n\n   y  -->\n</a>", texto(d))
+    }
+
+    @Test
+    fun K11b_originalConservaCrlf() {
+        val original = "<a>\r\n<b>\r\n</a>"
+        assertEquals(original, texto(leer(original)))
+    }
+
+    @Test
+    fun K11b_tituloTruncado() {
+        val d = leer("<" + "n".repeat(500) + "/>")
+        assertEquals(200, d.metadatos.titulo!!.length)
+    }
+
+    @Test
+    fun K11b_sinCerrarDaOriginalConAviso() {
+        for (s in listOf("<a><!-- x", "<a><![CDATA[ x", "<a b=\"x>", "<!DOCTYPE a [ <!ENTITY e \"v\">", "<a>\"</a")) {
+            val d = leer(s)
+            assertEquals(s, texto(d))
+            assertTrue(s, d.avisos.any { it.detalle == "XML mal formado; se muestra sin formato" })
+        }
+    }}
