@@ -113,7 +113,9 @@ import io.github.cake.visordetexto.ui.BarraBusqueda
 import io.github.cake.visordetexto.ui.ContenidoDocumento
 import io.github.cake.visordetexto.ui.DialogoAvisoPdf
 import io.github.cake.visordetexto.ui.LogoGafas
+import io.github.cake.visordetexto.ui.BotonAnalisis
 import io.github.cake.visordetexto.ui.MenuConvertir
+import io.github.cake.visordetexto.ui.PanelAnalisis
 import io.github.cake.visordetexto.ui.PanelAjustesLectura
 import io.github.cake.visordetexto.ui.theme.ModoTema
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
@@ -351,10 +353,27 @@ private fun VisorApp(
             }
         }
     }
+    // K-07r: botón y panel "Análisis". El panel solo existe con un resultado; no bloquea la vista.
+    val estadoAnalisis by documentoVm.analisis.collectAsState()
+    var panelAnalisisVisible by rememberSaveable { mutableStateOf(false) }
+    val botonAnalisis: (@Composable () -> Unit)? = if (estadoAnalisis is EstadoAnalisis.Inactivo) {
+        null
+    } else {
+        { BotonAnalisis(estadoAnalisis) { panelAnalisisVisible = true } }
+    }
+    val resultadoAnalisis = (estadoAnalisis as? EstadoAnalisis.Listo)?.resultado
+    LaunchedEffect(resultadoAnalisis == null) {
+        // Un panel abierto no debe reaparecer con el análisis del archivo siguiente.
+        if (resultadoAnalisis == null) panelAnalisisVisible = false
+    }
+    if (panelAnalisisVisible && resultadoAnalisis != null) {
+        PanelAnalisis(resultadoAnalisis) { panelAnalisisVisible = false }
+    }
     Box(modifier = modifier.fillMaxSize()) {
     PantallaVisor(
         contenidoAlterno = contenidoAlterno,
         menuConvertir = menuConvertir,
+        botonAnalisis = botonAnalisis,
         estado = estado,
         onAbrir = { selector.launch(arrayOf("*/*")) },
         resolverSalto = visor::resolverSalto,
@@ -400,6 +419,8 @@ fun PantallaVisor(
     contenidoAlterno: (@Composable () -> Unit)? = null,
     // K-44: botón "Convertir" de la barra superior (null = oculto).
     menuConvertir: (@Composable () -> Unit)? = null,
+    // K-07r: botón "Análisis" de la barra superior (null = oculto).
+    botonAnalisis: (@Composable () -> Unit)? = null,
 ) {
     val textoActivo = contenidoAlterno == null
     var campo by rememberSaveable { mutableStateOf("") }
@@ -574,6 +595,7 @@ fun PantallaVisor(
             onInformacion = { mostrarInformacion = true },
             onAjustes = { mostrarAjustes = true },
             menuConvertir = menuConvertir,
+            botonAnalisis = botonAnalisis,
         )
 
         // Panel colapsable justo debajo de la barra superior y encima de la lista. Es un `if` propio:
@@ -719,6 +741,7 @@ private fun BarraSuperior(
     onInformacion: () -> Unit,
     onAjustes: () -> Unit,
     menuConvertir: (@Composable () -> Unit)? = null,
+    botonAnalisis: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -749,6 +772,7 @@ private fun BarraSuperior(
                 enabled = buscarHabilitado,
                 dibujo = ::dibujarLupa,
             )
+            botonAnalisis?.invoke()
             menuConvertir?.invoke()
             IconoBarra(descripcion = "Abrir archivo", onClick = onAbrir, dibujo = ::dibujarCarpeta)
             IconoBarra(
