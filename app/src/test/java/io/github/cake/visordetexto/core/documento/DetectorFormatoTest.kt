@@ -39,8 +39,9 @@ class DetectorFormatoTest {
 
     @Test
     fun K03_detectar_zipSinPistaDeDocxOOdtEsNulo() {
-        assertNull(detectarFormato("datos.zip", "application/zip", zip))
-        assertNull(detectarFormato("nota.txt", null, zip))
+        // K-46: un ZIP sin pista de DOCX u ODT ahora da ZIP (antes null).
+        assertEquals(FormatoDocumento.ZIP, detectarFormato("datos.zip", "application/zip", zip))
+        assertEquals(FormatoDocumento.ZIP, detectarFormato("nota.txt", null, zip))
     }
 
     @Test

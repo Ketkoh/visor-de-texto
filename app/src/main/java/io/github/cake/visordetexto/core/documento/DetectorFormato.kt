@@ -20,6 +20,14 @@ private val MIME_A_FORMATO = mapOf(
     "application/pdf" to FormatoDocumento.PDF,
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to FormatoDocumento.DOCX,
     "application/vnd.oasis.opendocument.text" to FormatoDocumento.ODT,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to FormatoDocumento.XLSX,
+    "application/vnd.oasis.opendocument.spreadsheet" to FormatoDocumento.ODS,
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation" to FormatoDocumento.PPTX,
+    "application/vnd.oasis.opendocument.presentation" to FormatoDocumento.ODP,
+    "application/xml" to FormatoDocumento.XML,
+    "text/xml" to FormatoDocumento.XML,
+    "application/zip" to FormatoDocumento.ZIP,
+    "application/x-zip-compressed" to FormatoDocumento.ZIP,
 )
 
 private val EXTENSION_A_FORMATO = mapOf(
@@ -35,6 +43,17 @@ private val EXTENSION_A_FORMATO = mapOf(
     "docx" to FormatoDocumento.DOCX,
     "odt" to FormatoDocumento.ODT,
     "pdf" to FormatoDocumento.PDF,
+    "xlsx" to FormatoDocumento.XLSX,
+    "ods" to FormatoDocumento.ODS,
+    "pptx" to FormatoDocumento.PPTX,
+    "odp" to FormatoDocumento.ODP,
+    "xml" to FormatoDocumento.XML,
+    "zip" to FormatoDocumento.ZIP,
+)
+
+private val FORMATOS_ZIP = setOf(
+    FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.XLSX, FormatoDocumento.ODS,
+    FormatoDocumento.PPTX, FormatoDocumento.ODP, FormatoDocumento.ZIP,
 )
 
 private fun ByteArray.empiezaCon(prefijo: ByteArray): Boolean {
@@ -65,9 +84,10 @@ private fun formatoPorExtension(nombre: String?): FormatoDocumento? {
  *
  * Orden: (1) firma de bytes (`%PDF-`, `{\rtf`, `PK\u0003\u0004` y BOM); (2) MIME específico;
  * (3) extensión de [nombre]; (4) MIME genérico: `text/plain` da TXT, y `application/octet-stream`
- * o `null` dan TXT solo si hay BOM. Una firma PDF o RTF gana siempre. Para un ZIP solo se aceptan
- * DOCX u ODT, que deciden el MIME específico o la extensión (distinguirlos dentro del ZIP es
- * trabajo de K-14). Con BOM el contenido es texto, así que ni el MIME ni la extensión pueden
+ * o `null` dan TXT solo si hay BOM. Una firma PDF o RTF gana siempre. Con firma ZIP se aceptan
+ * DOCX, ODT, XLSX, ODS, PPTX, ODP y ZIP, que deciden el MIME específico o la extensión (en ese
+ * orden); si ninguno lo indica se devuelve ZIP y quien abre el archivo lo afina con
+ * `detectarFormatoZip`. XML no es binario: con BOM sigue siendo XML. Con BOM el contenido es texto, así que ni el MIME ni la extensión pueden
  * indicar un formato binario.
  *
  * @param nombre nombre del archivo, o `null` si no se conoce.
@@ -83,16 +103,17 @@ fun detectarFormato(nombre: String?, mime: String?, cabecera: ByteArray): Format
     val porExtension = formatoPorExtension(nombre)
 
     if (cabecera.empiezaCon(FIRMA_ZIP)) {
-        val zip = setOf(FormatoDocumento.DOCX, FormatoDocumento.ODT)
         return when {
-            porMime in zip -> porMime
-            porExtension in zip -> porExtension
-            else -> null
+            porMime in FORMATOS_ZIP -> porMime
+            porExtension in FORMATOS_ZIP -> porExtension
+            else -> FormatoDocumento.ZIP
         }
     }
 
     val binarios = setOf(
         FormatoDocumento.PDF, FormatoDocumento.RTF, FormatoDocumento.DOCX, FormatoDocumento.ODT,
+        FormatoDocumento.XLSX, FormatoDocumento.ODS, FormatoDocumento.PPTX, FormatoDocumento.ODP,
+        FormatoDocumento.ZIP,
     )
     val hayBom = cabecera.empiezaCon(BOM_UTF8) ||
         cabecera.empiezaCon(BOM_UTF16_LE) ||

@@ -5,12 +5,21 @@ import io.github.cake.visordetexto.core.documento.Limites
 import java.io.InputStream
 import java.util.concurrent.CancellationException
 
+private const val MIME_ODS = "application/vnd.oasis.opendocument.spreadsheet"
+private const val MIME_ODP = "application/vnd.oasis.opendocument.presentation"
+
 /**
- * Distingue un DOCX de un ODT mirando las entradas del ZIP. No cierra [entrada].
+ * Afina el formato de un ZIP mirando sus entradas. No cierra [entrada].
  *
- * @return [FormatoDocumento.DOCX] si existe `word/document.xml`; [FormatoDocumento.ODT] si la entrada
- * `mimetype` es la de texto OpenDocument; `null` en cualquier otro caso (incluido un ZIP dañado o
- * que supere [limites]).
+ * - `word/document.xml` da [FormatoDocumento.DOCX]; `xl/workbook.xml` da [FormatoDocumento.XLSX];
+ *   `ppt/presentation.xml` da [FormatoDocumento.PPTX].
+ * - La entrada `mimetype` de texto, hoja de cálculo o presentación OpenDocument da
+ *   [FormatoDocumento.ODT], [FormatoDocumento.ODS] o [FormatoDocumento.ODP].
+ * - Un ZIP válido con al menos una entrada, recorrido entero sin ninguna de esas marcas, da
+ *   [FormatoDocumento.ZIP].
+ *
+ * @return el formato, o `null` si el ZIP está dañado, no es un ZIP (o no tiene entradas) o supera
+ * [limites].
  */
 fun detectarFormatoZip(entrada: InputStream, limites: Limites): FormatoDocumento? =
     try {
@@ -19,13 +28,22 @@ fun detectarFormatoZip(entrada: InputStream, limites: Limites): FormatoDocumento
         while (resultado == null) {
             when (zip.siguiente() ?: break) {
                 "word/document.xml" -> resultado = FormatoDocumento.DOCX
+                "xl/workbook.xml" -> resultado = FormatoDocumento.XLSX
+                "ppt/presentation.xml" -> resultado = FormatoDocumento.PPTX
                 "mimetype" -> {
-                    val mime = zip.leerPrefijo(MIME_ODT.length + 16).toString(Charsets.UTF_8).trim()
-                    if (mime == MIME_ODT) resultado = FormatoDocumento.ODT
+                    val mime = zip.leerPrefijo(MIME_ODP.length + 16).toString(Charsets.UTF_8).trim()
+                    resultado = when (mime) {
+                        MIME_ODT -> FormatoDocumento.ODT
+                        MIME_ODS -> FormatoDocumento.ODS
+                        MIME_ODP -> FormatoDocumento.ODP
+                        else -> null
+                    }
                 }
             }
         }
-        resultado
+        // Recorrido completo sin marcas: ZIP genérico, pero solo si hubo entradas (sin ellas no se
+        // distingue un ZIP vacío de bytes que no son un ZIP).
+        resultado ?: if (zip.cantidadEntradas > 0) FormatoDocumento.ZIP else null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

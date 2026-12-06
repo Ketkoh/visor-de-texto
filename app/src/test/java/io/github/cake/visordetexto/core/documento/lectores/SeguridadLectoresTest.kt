@@ -230,9 +230,10 @@ class SeguridadLectoresTest {
         assertEquals(FormatoDocumento.DOCX, detectarFormatoZip(flujo(docxSimple), l))
         assertEquals(FormatoDocumento.ODT, detectarFormatoZip(flujo(ApoyoK14.odt("<text:p>x</text:p>")), l))
         val otro = ApoyoK14.zip(listOf("a.txt" to "hola".toByteArray()))
-        assertNull(detectarFormatoZip(flujo(otro), l))
+        // K-46: un ZIP válido sin marcas da ZIP (antes null).
+        assertEquals(FormatoDocumento.ZIP, detectarFormatoZip(flujo(otro), l))
         val otroMime = ApoyoK14.odt("<text:p>x</text:p>", mimetype = "application/epub+zip")
-        assertNull(detectarFormatoZip(flujo(otroMime), l))
+        assertEquals(FormatoDocumento.ZIP, detectarFormatoZip(flujo(otroMime), l))
         assertNull(detectarFormatoZip(flujo("no zip".toByteArray()), l))
         assertNull(detectarFormatoZip(flujo(ApoyoK14.zip(emptyList())), l))
     }
