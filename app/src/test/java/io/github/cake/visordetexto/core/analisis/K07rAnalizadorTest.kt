@@ -229,14 +229,33 @@ class K07rAnalizadorTest {
     // ---- A8 ----
 
     @Test
-    fun K07r_registro_estaVacioYElMotorDevuelveCompleto() {
-        assertTrue(detectoresDocumentoRegistrados().isEmpty())
-        assertTrue(detectoresArchivoRegistrados().isEmpty())
+    fun K07r_registro_tieneLosDetectoresDeLaOla2YUnDocumentoLimpioNoDaHallazgos() {
+        assertEquals(
+            listOf("DetectorTextoCamuflado", "DetectorEnlaces"),
+            detectoresDocumentoRegistrados().map { it::class.simpleName },
+        )
+        assertEquals(
+            listOf("DetectorTextoCamufladoPlano", "DetectorTextoOculto", "DetectorCodigoActivo"),
+            detectoresArchivoRegistrados().map { it::class.simpleName },
+        )
         val r = Analizador(detectoresDocumentoRegistrados(), detectoresArchivoRegistrados())
             .analizar(FormatoDocumento.DOCX, doc, vacio())
         assertEquals(0, r.hallazgos.size)
         assertTrue(r.completo)
         assertNull(r.hallazgos.firstOrNull())
+    }
+
+    @Test
+    fun K07r_registro_extremoAExtremoConArchivosReales() {
+        val motor = Analizador(detectoresDocumentoRegistrados(), detectoresArchivoRegistrados())
+        fun codigos(formato: FormatoDocumento, texto: String) =
+            motor.analizar(formato, null, { texto.toByteArray(Charsets.UTF_8).inputStream() })
+                .hallazgos.map { it.codigo }.toSet()
+        assertTrue("K20_BIDI_INVERSION" in codigos(FormatoDocumento.TXT, "factura‮txt.exe"))
+        val html = codigos(FormatoDocumento.HTML, "<p style=\"display:none\">oculto</p><script>x()</script>")
+        assertTrue("K20_OCULTO_HTML" in html)
+        assertTrue("K22_SCRIPT_HTML" in html)
+        assertTrue(codigos(FormatoDocumento.TXT, "texto normal, sin nada raro").isEmpty())
     }
 
     // ---- Ronda 2: la entrada cerrada por el detector no se vuelve a leer ----

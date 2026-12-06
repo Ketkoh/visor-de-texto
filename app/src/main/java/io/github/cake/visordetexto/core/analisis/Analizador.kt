@@ -14,10 +14,17 @@ import java.util.Locale
 data class ResultadoAnalisis(val hallazgos: List<Hallazgo>, val completo: Boolean)
 
 /** Detectores que usa la app sobre el [Documento] leído. K-20, K-21 y K-22 los agregan aquí. */
-fun detectoresDocumentoRegistrados(): List<DetectorDocumento> = emptyList()
+fun detectoresDocumentoRegistrados(): List<DetectorDocumento> = listOf(
+    DetectorTextoCamuflado(), // K-20
+    DetectorEnlaces(), // K-21
+)
 
 /** Detectores que usa la app sobre los bytes del archivo. K-20, K-21 y K-22 los agregan aquí. */
-fun detectoresArchivoRegistrados(): List<DetectorArchivo> = emptyList()
+fun detectoresArchivoRegistrados(): List<DetectorArchivo> = listOf(
+    DetectorTextoCamufladoPlano(), // K-20
+    DetectorTextoOculto(), // K-20
+    DetectorCodigoActivo(), // K-22
+)
 
 /**
  * Motor de análisis (reducción de riesgo, RF-05 reducido). Corre los detectores uno tras otro, de
