@@ -463,4 +463,27 @@ class K22CodigoActivoTest {
             "Basic/script-lc.xml" to "<library:libraries/>",
         )
         assertTrue(analizar(odt).isEmpty())
+    }
+    @Test
+    fun K22_R3_hrefJavascript() {
+        val malos = listOf(
+            "<a href=\"javascript:alert(1)\">x</a>",
+            "<a href=\" JavaScript:x\">x</a>",
+            "<a href=\"java&#x09;script:x\">x</a>",
+            "<a href=\"java\tscript:x\">x</a>",
+            "<a href=\"javascript&#58;x\">x</a>",
+            "<iframe src=\"data:text/html;base64,AAA\"></iframe>",
+            "<form action=\"vbscript:x\"></form>",
+        )
+        for (m in malos) {
+            val h = analizar(m).filter { it.codigo == "K22_ENLACE_SCRIPT_HTML" }
+            assertEquals(m, 1, h.size)
+            assertEquals(Gravedad.PELIGRO, h[0].gravedad)
+        }
+        val buenos = listOf(
+            "<a href=\"https://x.example\">x</a>",
+            "<img src=\"data:image/png;base64,AAA\">",
+            "<p>javascript:alert(1)</p>",
+        )
+        for (b in buenos) assertTrue(b, analizar(b).none { it.codigo == "K22_ENLACE_SCRIPT_HTML" })
     }}

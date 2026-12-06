@@ -2,6 +2,7 @@ package io.github.cake.visordetexto.core.analisis
 
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.documento.Limites
+import io.github.cake.visordetexto.core.documento.lectores.EntidadesHtml
 import io.github.cake.visordetexto.core.documento.lectores.ResultadoTexto
 import io.github.cake.visordetexto.core.documento.lectores.leerTexto
 import java.io.InputStream
@@ -428,6 +429,7 @@ private val K22_INFO: Map<String, K22Info> = mapOf(
     "K22_EVENTOS_HTML" to K22Info(Gravedad.PRECAUCION, "Acciones automáticas en etiquetas HTML", "Hay atributos como onclick u onerror que ejecutan código."),
     "K22_INCRUSTADO_HTML" to K22Info(Gravedad.PRECAUCION, "Contenido incrustado en el HTML", "Hay iframe, object, embed o applet que cargan contenido externo."),
     "K22_REDIRECCION_HTML" to K22Info(Gravedad.PRECAUCION, "Redirección automática en el HTML", "Una etiqueta meta refresh lleva a otra página sin que lo pidas."),
+    "K22_ENLACE_SCRIPT_HTML" to K22Info(Gravedad.PELIGRO, "Enlace que ejecuta código", "Un enlace o destino usa javascript:, vbscript: o data:text/html, que ejecutan código al activarse."),
     "K22_MACRO_VBA" to K22Info(Gravedad.PELIGRO, "Macros de VBA", "El archivo contiene o declara macros de VBA."),
     "K22_ACTIVEX" to K22Info(Gravedad.PELIGRO, "Controles ActiveX", "El archivo incluye controles ActiveX."),
     "K22_OBJETO_INCRUSTADO" to K22Info(Gravedad.PRECAUCION, "Objetos incrustados", "El archivo lleva objetos o documentos incrustados."),
@@ -479,6 +481,23 @@ private class K22Reunidor {
 }
 
 // ---------------------------------------------------------------------- HTML
+
+private val K22_ATRIBUTOS_ENLACE = setOf("href", "src", "action", "formaction", "xlink:href")
+
+/** `true` si [valor] (con entidades sin decodificar) empieza por javascript:, vbscript: o data:text/html. */
+private fun k22EsEnlaceScript(valor: String): Boolean {
+    val dec = EntidadesHtml.decodificar(valor.take(200))
+    var i = 0
+    while (i < dec.length && dec[i] <= ' ') i++
+    val sb = StringBuilder()
+    while (i < dec.length && sb.length < 20) {
+        val c = dec[i++]
+        if (c == '\t' || c == '\n' || c == '\r') continue
+        sb.append(c.lowercaseChar())
+    }
+    val s = sb.toString()
+    return s.startsWith("javascript:") || s.startsWith("vbscript:") || s.startsWith("data:text/html")
+}
 
 private fun k22EsEspacio(c: Char): Boolean = c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\u000C'
 
@@ -555,6 +574,9 @@ private fun escanearHtml(s: String, r: K22Reunidor) {
                     vf = j
                 }
                 valor = s.substring(vi, vf)
+            }
+            if (valor != null && atributo in K22_ATRIBUTOS_ENLACE && k22EsEnlaceScript(valor)) {
+                r.agregar("K22_ENLACE_SCRIPT_HTML", "HTML", valor.trim().take(60))
             }
             when {
                 atributo.length > 2 && atributo.startsWith("on") && atributo.all { it in 'a'..'z' } ->
