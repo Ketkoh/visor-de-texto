@@ -595,4 +595,45 @@ class K20TextoCamufladoTest {
             }
         }
     }
-}
+    // ---------- Ronda 2 ----------
+
+    @Test
+    fun K20_R2_griegoCientificoNoSale() {
+        for (t in listOf("5\u03BCm", "\u03BCPython", "\u03A9mega", "\u0394T", "\u03BB-calculo", "\u03C0r")) {
+            assertTrue("Falso positivo en $t", enDoc(t).isEmpty())
+            assertTrue("Falso positivo en TXT $t", enTxt(t).isEmpty())
+        }
+        assertNotNull(de(enDoc("\u03A1aypal"), "K20_ALFABETOS_MEZCLADOS"))
+        assertNotNull(de(enDoc("g\u03BFogle"), "K20_ALFABETOS_MEZCLADOS"))
+        assertNotNull(de(enDoc("p\u0430ypal"), "K20_ALFABETOS_MEZCLADOS"))
+    }
+
+    @Test
+    fun K20_R2_plano_runtimeExceptionDevuelveLoReunido() {
+        val data = "x\u200Bz".toByteArray(Charsets.UTF_8)
+        val roto = object : InputStream() {
+            private var pos = 0
+            override fun read(): Int = throw RuntimeException("fallo")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (pos >= data.size) throw RuntimeException("fallo a mitad de lectura")
+                val n = minOf(len, data.size - pos)
+                System.arraycopy(data, pos, b, off, n)
+                pos += n
+                return n
+            }
+        }
+        val h = planoDet.detectar(roto, limites)
+        assertEquals(listOf("K20_INVISIBLE"), codigos(h))
+    }
+
+    @Test
+    fun K20_R2_rachaDeZwjEntreLetrasAsciiSeMarca() {
+        val h = enDoc("a\u200D\u200Db").single()
+        assertEquals("K20_INVISIBLE", h.codigo)
+        assertEquals(2, h.ocurrencias)
+        assertEquals(3, enTxt("a\u200C\u200D\u200Cb").single().ocurrencias)
+        // Con un vecino que no es ASCII alfanumérico, la racha es legítima.
+        assertTrue(enDoc("a\u200D\u200D").isEmpty())
+        assertTrue(enDoc("می\u200C\u200Cخ").isEmpty())
+        assertEquals(1, enDoc("a\u200Db").single().ocurrencias)
+    }}

@@ -10,7 +10,6 @@ import io.github.cake.visordetexto.core.documento.Lista
 import io.github.cake.visordetexto.core.documento.Parrafo
 import io.github.cake.visordetexto.core.documento.Tabla
 import io.github.cake.visordetexto.core.documento.Tramo
-import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
@@ -87,6 +86,12 @@ private fun k20CrearCasos(): LinkedHashMap<String, K20Caso> {
     return m
 }
 
+/** Letras griegas que se confunden a la vista con una latina. Las demás (μ, Ω, Δ, λ, π...) son de uso científico. */
+private val K20_GRIEGAS_CONFUNDIBLES: Set<Int> = setOf(
+    0x0391, 0x0392, 0x0395, 0x0396, 0x0397, 0x0399, 0x039A, 0x039C, 0x039D, 0x039F, 0x03A1, 0x03A4, 0x03A5, 0x03A7,
+    0x03BF, 0x03B9, 0x03BD, 0x03C1, 0x03BA, 0x03C5,
+)
+
 private fun k20EsAsciiAlnum(c: Int): Boolean =
     c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code
 
@@ -110,6 +115,7 @@ private class K20Explorador(private val porLineas: Boolean) {
 
     private var zwPendiente = 0
     private var zwPrevOk = false
+    private var zwRacha = 0
     private var zwUnidad = 0
     private var zwLugar = ""
 
@@ -122,7 +128,8 @@ private class K20Explorador(private val porLineas: Boolean) {
     private val palabra = StringBuilder()
     private var palabraLargo = 0
     private var hayLatina = false
-    private var hayOtra = false
+    private var hayCirilica = false
+    private var hayGriegaConfundible = false
 
     /** Cierra el texto anterior y empieza una unidad nueva (bloque, celda, elemento) con su [ubicacion]. */
     fun nuevaUnidad(ubicacion: String) {
@@ -193,9 +200,14 @@ private class K20Explorador(private val porLineas: Boolean) {
         anillo[anilloN % K20_ANILLO] = c
         anilloN++
 
+        val esZw = c == 0x200C || c == 0x200D
         if (zwPendiente != 0) {
-            if (zwPrevOk && k20EsAsciiAlnum(c)) registrar(K20_INVISIBLE, 1, zwUnidad, zwLugar, null)
-            zwPendiente = 0
+            if (esZw) {
+                zwRacha++
+            } else {
+                if (zwPrevOk && k20EsAsciiAlnum(c)) registrar(K20_INVISIBLE, zwRacha, zwUnidad, zwLugar, null)
+                zwPendiente = 0
+            }
         }
         clasificarEtiquetas(c)
         when {
@@ -203,8 +215,10 @@ private class K20Explorador(private val porLineas: Boolean) {
             c in 0x202A..0x202C || c in 0x2066..0x2069 -> registrarAqui(K20_BIDI_CONTROL)
             c == 0x200B || c in 0x2060..0x2064 || c == 0x180E -> registrarAqui(K20_INVISIBLE)
             c == 0xFEFF -> if (total > 0) registrarAqui(K20_INVISIBLE)
-            c == 0x200C || c == 0x200D -> {
+            esZw -> if (zwPendiente == 0) {
+                // Inicio de una racha: se decide cuando llega el carácter que la cierra.
                 zwPendiente = c
+                zwRacha = 1
                 zwPrevOk = k20EsAsciiAlnum(prev)
                 zwUnidad = unidad
                 zwLugar = lugar
@@ -215,7 +229,8 @@ private class K20Explorador(private val porLineas: Boolean) {
             palabraLargo++
             when (Character.UnicodeScript.of(c)) {
                 Character.UnicodeScript.LATIN -> hayLatina = true
-                Character.UnicodeScript.CYRILLIC, Character.UnicodeScript.GREEK -> hayOtra = true
+                Character.UnicodeScript.CYRILLIC -> hayCirilica = true
+                Character.UnicodeScript.GREEK -> if (c in K20_GRIEGAS_CONFUNDIBLES) hayGriegaConfundible = true
                 else -> Unit
             }
         } else {
@@ -262,13 +277,14 @@ private class K20Explorador(private val porLineas: Boolean) {
     }
 
     private fun vaciarPalabra() {
-        if (palabraLargo > 0 && hayLatina && hayOtra && palabraLargo <= K20_MAX_PALABRA) {
+        if (palabraLargo > 0 && hayLatina && (hayCirilica || hayGriegaConfundible) && palabraLargo <= K20_MAX_PALABRA) {
             registrar(K20_ALFABETOS_MEZCLADOS, 1, unidad, lugar, palabra.toString())
         }
         palabra.setLength(0)
         palabraLargo = 0
         hayLatina = false
-        hayOtra = false
+        hayCirilica = false
+        hayGriegaConfundible = false
     }
 
     private fun muestraDelAnillo(): String {
@@ -393,12 +409,12 @@ class DetectorTextoCamufladoPlano : DetectorArchivo {
         val ex = K20Explorador(porLineas = true)
         try {
             decodificar(entrada, limites, ex)
-            ex.finalizar()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             // Se devuelve lo reunido.
         }
+        ex.finalizar()
         return ex.hallazgos()
     }
 
