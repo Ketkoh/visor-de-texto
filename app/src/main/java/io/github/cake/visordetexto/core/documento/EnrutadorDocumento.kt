@@ -6,8 +6,9 @@ import io.github.cake.visordetexto.core.documento.lectores.LectorHtml
 import io.github.cake.visordetexto.core.documento.lectores.LectorJson
 import io.github.cake.visordetexto.core.documento.lectores.LectorMarkdown
 import io.github.cake.visordetexto.core.documento.lectores.LectorOdt
+import io.github.cake.visordetexto.core.documento.lectores.LectorRtf
 
-/** Tope para mostrar DOCX, ODT y HTML con formato: 20 MiB. */
+/** Tope para mostrar DOCX, ODT, RTF y HTML con formato: 20 MiB. */
 const val LIMITE_VISTA_OFICINA_BYTES: Long = 20L * 1024 * 1024
 
 /** Tope para mostrar CSV y JSON con formato: 5 MiB. */
@@ -33,31 +34,31 @@ enum class VistaDestino {
 
 /**
  * Decide qué pantalla usar. Un tamaño igual al tope todavía entra; un byte más no.
- * DOCX, ODT y HTML por encima de su tope dan [VistaDestino.DEMASIADO_GRANDE]; MD, CSV y JSON por
- * encima del suyo van a [VistaDestino.TEXTO]. TXT, RTF (aún sin lector) y `null` van a texto.
+ * DOCX, ODT, RTF y HTML por encima de su tope dan [VistaDestino.DEMASIADO_GRANDE]; MD, CSV y JSON por
+ * encima del suyo van a [VistaDestino.TEXTO]. TXT y `null` van a texto.
  *
  * @param formato formato detectado, o `null` si no se pudo determinar.
  * @param tamano tamaño del archivo en bytes. 0 significa "desconocido": MD, CSV y JSON van entonces a texto\n * (lectura por ventanas, segura sin conocer el tamaño); DOCX, ODT y HTML siguen a bloques y sus lectores\n * aplican sus propios límites.
  */
 fun decidirVista(formato: FormatoDocumento?, tamano: Long): VistaDestino = when (formato) {
     FormatoDocumento.PDF -> VistaDestino.PDF
-    FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.HTML ->
+    FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.HTML, FormatoDocumento.RTF ->
         if (tamano <= LIMITE_VISTA_OFICINA_BYTES) VistaDestino.BLOQUES else VistaDestino.DEMASIADO_GRANDE
     FormatoDocumento.CSV, FormatoDocumento.JSON ->
         if (tamano in 1..LIMITE_VISTA_DATOS_BYTES) VistaDestino.BLOQUES else VistaDestino.TEXTO
     FormatoDocumento.MD ->
         if (tamano in 1..LIMITE_VISTA_MARKDOWN_BYTES) VistaDestino.BLOQUES else VistaDestino.TEXTO
-    FormatoDocumento.TXT, FormatoDocumento.RTF, null -> VistaDestino.TEXTO
+    FormatoDocumento.TXT, null -> VistaDestino.TEXTO
 }
 
 /** Formatos a los que se puede convertir un documento abierto desde [origen] (vacía si no hay conversión). */
 fun opcionesConversion(origen: FormatoDocumento): List<FormatoDocumento> = when (origen) {
     FormatoDocumento.DOCX, FormatoDocumento.ODT ->
         listOf(FormatoDocumento.TXT, FormatoDocumento.MD, FormatoDocumento.PDF)
-    FormatoDocumento.HTML, FormatoDocumento.CSV, FormatoDocumento.JSON ->
+    FormatoDocumento.HTML, FormatoDocumento.CSV, FormatoDocumento.JSON, FormatoDocumento.RTF ->
         listOf(FormatoDocumento.TXT, FormatoDocumento.MD)
     FormatoDocumento.MD -> listOf(FormatoDocumento.TXT)
-    FormatoDocumento.TXT, FormatoDocumento.RTF, FormatoDocumento.PDF -> emptyList()
+    FormatoDocumento.TXT, FormatoDocumento.PDF -> emptyList()
 }
 
 /** Extensión de archivo (sin punto) de cada formato. */
@@ -98,7 +99,8 @@ fun lectorPara(formato: FormatoDocumento?): LectorDocumento? = when (formato) {
     FormatoDocumento.CSV -> LectorCsv()
     FormatoDocumento.JSON -> LectorJson()
     FormatoDocumento.MD -> LectorMarkdown()
-    FormatoDocumento.TXT, FormatoDocumento.RTF, FormatoDocumento.PDF, null -> null
+    FormatoDocumento.RTF -> LectorRtf()
+    FormatoDocumento.TXT, FormatoDocumento.PDF, null -> null
 }
 
 /** Mensaje en español para el usuario según el motivo del fallo de lectura. */

@@ -53,7 +53,10 @@ class K44EnrutadorTest {
     @Test fun K44_decidirVista_txtYRtfVanATexto() {
         assertEquals(VistaDestino.TEXTO, decidirVista(FormatoDocumento.TXT, 0))
         assertEquals(VistaDestino.TEXTO, decidirVista(FormatoDocumento.TXT, 900 * mb))
-        assertEquals(VistaDestino.TEXTO, decidirVista(FormatoDocumento.RTF, 10))
+        assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.RTF, 10))
+        assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.RTF, 0))
+        assertEquals(VistaDestino.BLOQUES, decidirVista(FormatoDocumento.RTF, 20 * mb))
+        assertEquals(VistaDestino.DEMASIADO_GRANDE, decidirVista(FormatoDocumento.RTF, 20 * mb + 1))
     }
 
     @Test fun K44_decidirVista_desconocidoVaATexto() {
@@ -103,7 +106,7 @@ class K44EnrutadorTest {
     @Test fun K44_opciones_pdfTxtYRtfSinConversion() {
         assertEquals(emptyList<FormatoDocumento>(), opcionesConversion(FormatoDocumento.PDF))
         assertEquals(emptyList<FormatoDocumento>(), opcionesConversion(FormatoDocumento.TXT))
-        assertEquals(emptyList<FormatoDocumento>(), opcionesConversion(FormatoDocumento.RTF))
+        assertEquals(listOf(FormatoDocumento.TXT, FormatoDocumento.MD), opcionesConversion(FormatoDocumento.RTF))
     }
 
     @Test fun K44_opciones_ningunOrigenOfreceSuPropioFormato() {
@@ -156,7 +159,7 @@ class K44EnrutadorTest {
 
     @Test fun K44_lectorPara_sinLectorDevuelveNull() {
         assertNull(lectorPara(FormatoDocumento.TXT))
-        assertNull(lectorPara(FormatoDocumento.RTF))
+        assertNotNull(lectorPara(FormatoDocumento.RTF))
         assertNull(lectorPara(FormatoDocumento.PDF))
         assertNull(lectorPara(null))
     }
