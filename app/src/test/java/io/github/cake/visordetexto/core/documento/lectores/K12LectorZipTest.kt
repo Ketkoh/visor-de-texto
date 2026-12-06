@@ -292,9 +292,11 @@ class K12LectorZipTest {
     @Test
     fun K12_entradaMayorQueElLimite_limiteExcedido() {
         val z = k12ZipReal("a.txt")
-        val r = k12Leer(z, Limites(maxBytesEntrada = z.size - 1L)) as ResultadoLectura.Error
+        val r = LectorZip(1000, z.size - 1L).leer(ByteArrayInputStream(z), Limites()) as ResultadoLectura.Error
         assertEquals(CodigoError.LIMITE_EXCEDIDO, r.codigo)
-        assertTrue(k12Leer(z, Limites(maxBytesEntrada = z.size.toLong())) is ResultadoLectura.Exito)
+        assertTrue(LectorZip(1000, z.size.toLong()).leer(ByteArrayInputStream(z), Limites()) is ResultadoLectura.Exito)
+        // maxBytesEntrada ya no se usa para ZIP.
+        assertTrue(k12Leer(z, Limites(maxBytesEntrada = 10)) is ResultadoLectura.Exito)
     }
 
     @Test
@@ -314,5 +316,90 @@ class K12LectorZipTest {
         assertTrue("tardó $ms ms", ms < 2000)
         assertEquals(10_001, k12Filas(d).size)
         assertTrue(d.avisos.any { it.detalle == "Se muestran 10000 de 70000 entradas" })
+    }
+
+    @Test
+    fun K12_nombreLargo_seTruncaA255ConPuntosSuspensivos() {
+        val largo = "a".repeat(300) + "\u202E"
+        val d = k12Doc(k12Manual(listOf(K12Entrada(largo))))
+        val nombre = k12Filas(d)[1][0]
+        assertEquals(256, nombre.length)
+        assertTrue(nombre.endsWith("\u2026"))
+        assertTrue(k12Filas(d)[1][4].contains("nombre engañoso"))
+    }
+
+    @Test
+    fun K12_dobleExtension_jqueryMinJsNoSeMarca() {
+        val d = k12Doc(k12Manual(listOf(K12Entrada("jquery.min.js"), K12Entrada("app.bundle.vbs"))))
+        assertEquals("", k12Obs(d, "jquery.min.js"))
+        assertEquals("", k12Obs(d, "app.bundle.vbs"))
+        assertTrue(d.avisos.isEmpty())
+    }
+
+    @Test
+    fun K12_nombreEngannoso_caracteresOcultosAmpliados() {
+        val nombres = listOf("a\u00ADb", "a\u061Cb", "a\u180Eb", "a\u2062b")
+        val d = k12Doc(k12Manual(nombres.map { K12Entrada(it) }))
+        for (i in nombres.indices) assertTrue(k12Filas(d)[i + 1][4].contains("nombre engañoso"))
+    }
+
+    @Test
+    fun K12_zipGrande_datosAlmacenadosAntesDelDirectorio() {
+        val bloque = ByteArray(1 shl 20)
+        val crc = java.util.zip.CRC32().also { it.update(bloque) }.value
+        val s = ByteArrayOutputStream()
+        ZipOutputStream(s).use { z ->
+            for (i in 0 until 20) {
+                val e = ZipEntry("datos$i.bin")
+                e.method = ZipEntry.STORED
+                e.size = bloque.size.toLong()
+                e.compressedSize = bloque.size.toLong()
+                e.crc = crc
+                z.putNextEntry(e)
+                z.write(bloque)
+                z.closeEntry()
+            }
+        }
+        assertTrue(s.size() > 20 * (1 shl 20))
+        val d = k12Doc(s.toByteArray())
+        assertEquals(21, k12Filas(d).size)
+        assertEquals("datos19.bin", k12Filas(d)[20][0])
+        assertEquals("1,0 MiB", k12Filas(d)[1][1])
+    }
+
+    @Test
+    fun K12_directorioFueraDeLaVentana_limiteExcedido() {
+        val z = k12ZipReal(*Array(20) { "archivo$it.txt" })
+        val r = LectorZip(100, 1L shl 30).leer(ByteArrayInputStream(z), Limites()) as ResultadoLectura.Error
+        assertEquals(CodigoError.LIMITE_EXCEDIDO, r.codigo)
+        assertEquals("directorio central demasiado grande", r.detalle)
+        // Con una ventana que sí lo contiene, se lista.
+        assertTrue(LectorZip(z.size, 1L shl 30).leer(ByteArrayInputStream(z), Limites()) is ResultadoLectura.Exito)
+        // Ventana pequeña pero suficiente para el directorio, con el resto del archivo fuera.
+        val dirTam = (0 until 20).sumOf { 46 + "archivo$it.txt".length } + 22
+        val d = LectorZip(dirTam + 5, 1L shl 30).leer(ByteArrayInputStream(z), Limites())
+        assertTrue(d.toString(), d is ResultadoLectura.Exito)
+    }
+
+    @Test
+    fun K12_offsetLocalFueraDelArchivo_danado() {
+        val z = k12Manual(listOf(K12Entrada("a.txt")))
+        val dir = z.size - 22 - (46 + 5)
+        ByteBuffer.wrap(z, dir + 42, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(z.size)
+        assertEquals(CodigoError.DANADO, (k12Leer(z) as ResultadoLectura.Error).codigo)
+    }
+
+    @Test
+    fun K12_campoZip64Negativo_danado() {
+        val nombre = "a.txt".toByteArray()
+        val b = ByteBuffer.allocate(30 + 5 + 46 + 5 + 12 + 22).order(ByteOrder.LITTLE_ENDIAN)
+        b.putInt(0x04034B50).putShort(20).putShort(0).putShort(0).putShort(0).putShort(0)
+        b.putInt(0).putInt(0).putInt(0).putShort(5).putShort(0).put(nombre)
+        b.putInt(0x02014B50).putShort(20).putShort(20).putShort(0).putShort(0).putShort(0).putShort(0).putInt(0)
+        b.putInt(10).putInt(-1).putShort(5).putShort(12).putShort(0).putShort(0).putShort(0).putInt(0).putInt(0)
+        b.put(nombre).putShort(1).putShort(8).putLong(-5L)
+        b.putInt(0x06054B50).putShort(0).putShort(0).putShort(1).putShort(1).putInt(46 + 5 + 12).putInt(35)
+        b.putShort(0)
+        assertEquals(CodigoError.DANADO, (k12Leer(b.array()) as ResultadoLectura.Error).codigo)
     }
 }

@@ -1,4 +1,4 @@
-﻿package io.github.cake.visordetexto.core.documento.lectores
+package io.github.cake.visordetexto.core.documento.lectores
 
 import io.github.cake.visordetexto.core.documento.Aviso
 import io.github.cake.visordetexto.core.documento.Celda
@@ -15,7 +15,6 @@ import io.github.cake.visordetexto.core.documento.ResultadoLectura
 import io.github.cake.visordetexto.core.documento.Tabla
 import io.github.cake.visordetexto.core.documento.Tramo
 import io.github.cake.visordetexto.core.formatearTamano
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
@@ -24,10 +23,19 @@ import java.nio.charset.StandardCharsets
  * Lista el contenido de un ZIP leyendo solo su directorio central. No descomprime nada
  * (no usa ZipInputStream, ZipFile ni Inflater) y no abre los ZIP anidados: se listan como una entrada más.
  *
+ * Lee la entrada en flujo y conserva solo los últimos 16 MiB (ventana circular): el directorio central
+ * debe caber en esa ventana. No usa `Limites.maxBytesEntrada`: el tope de lectura propio es de 4 GiB.
+ *
  * Señala riesgos (ruta peligrosa, cifrado, posible bomba, nombre engañoso, doble extensión ejecutable,
  * duplicados); no garantiza que el archivo sea seguro.
  */
-class LectorZip : LectorDocumento {
+class LectorZip internal constructor(
+    private val tamVentana: Int,
+    private val topeLectura: Long,
+) : LectorDocumento {
+    /** Lector con la ventana (16 MiB) y el tope de lectura (4 GiB) normales. */
+    constructor() : this(VENTANA_FINAL, TOPE_LECTURA)
+
     override val formatos: Set<FormatoDocumento> = setOf(FormatoDocumento.ZIP)
 
     override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura =
@@ -46,11 +54,14 @@ class LectorZip : LectorDocumento {
     }
 
     private fun leerInterno(entrada: InputStream, limites: Limites): ResultadoLectura {
-        val d = leerAcotado(entrada, limites.maxBytesEntrada)
+        val ventana = leerVentana(entrada)
             ?: return ResultadoLectura.Error(
                 CodigoError.LIMITE_EXCEDIDO,
-                "el archivo supera ${limites.maxBytesEntrada} bytes",
+                "el archivo supera $topeLectura bytes",
             )
+        val d = ventana.datos
+        val base = ventana.base
+        val totalBytes = base + d.size
         val eocd = buscarEocd(d) ?: return danado("no se encontró el final del directorio central")
 
         if (eocd + 22 > d.size) return danado("final del directorio central incompleto")
@@ -65,10 +76,11 @@ class LectorZip : LectorDocumento {
             val loc = eocd - 20
             if (loc < 0 || sig(d, loc) != SIG_LOC64) return ResultadoLectura.Error(CodigoError.NO_SOPORTADO, "ZIP64")
             val off64 = u64(d, loc + 8)
-            if (off64 < 0 || off64 > d.size - 56L || sig(d, off64.toInt()) != SIG_EOCD64) {
+            val rel64 = off64 - base
+            if (off64 < 0 || rel64 < 0 || rel64 > d.size - 56L || sig(d, rel64.toInt()) != SIG_EOCD64) {
                 return ResultadoLectura.Error(CodigoError.NO_SOPORTADO, "ZIP64")
             }
-            val p = off64.toInt()
+            val p = rel64.toInt()
             if (u32(d, p + 16) != 0L || u32(d, p + 20) != 0L) {
                 return ResultadoLectura.Error(CodigoError.NO_SOPORTADO, "ZIP64 en varios discos")
             }
@@ -79,16 +91,20 @@ class LectorZip : LectorDocumento {
             return ResultadoLectura.Error(CodigoError.NO_SOPORTADO, "ZIP en varios discos")
         }
 
-        if (total < 0 || tamDir < 0 || offDir < 0 || offDir > d.size || tamDir > d.size - offDir) {
+        if (total < 0 || tamDir < 0 || offDir < 0 || offDir > totalBytes || tamDir > totalBytes - offDir) {
             return danado("el directorio central está fuera de rango")
         }
-        val finDir = (offDir + tamDir).toInt()
+        if (offDir < base) {
+            return ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "directorio central demasiado grande")
+        }
+        val relDir = offDir - base
+        val finDir = (relDir + tamDir).toInt()
         // Cada entrada ocupa al menos 46 bytes: un total mayor es imposible.
         if (total > tamDir / 46) return danado("la cantidad de entradas no coincide con el directorio central")
 
         val leer = minOf(total, limites.maxEntradasZip.toLong()).toInt()
         val entradas = ArrayList<Entrada>(minOf(leer, 4096))
-        var p = offDir.toInt()
+        var p = relDir.toInt()
         for (i in 0 until leer) {
             if (p > finDir - 46 || sig(d, p) != SIG_CEN) return danado("entrada $i del directorio central inválida")
             val flags = u16(d, p + 8)
@@ -124,7 +140,7 @@ class LectorZip : LectorDocumento {
                 }
             }
             if (comp < 0 || sin < 0) return danado("tamaño inválido en la entrada $i")
-            if (offLocal < 0 || offLocal >= d.size) return danado("posición de la entrada $i fuera del archivo")
+            if (offLocal < 0 || offLocal >= totalBytes) return danado("posición de la entrada $i fuera del archivo")
             val bytesNombre = d.copyOfRange(iniNom, iniNom + lNom)
             entradas.add(
                 Entrada(
@@ -169,7 +185,7 @@ class LectorZip : LectorDocumento {
             for (o in obs) contadores[o] = (contadores[o] ?: 0) + 1
             filas.add(
                 listOf(
-                    celda(visible(e.nombre)),
+                    celda(visible(acortar(e.nombre))),
                     celda(if (e.carpeta) "-" else formatearTamano(e.sinComprimir)),
                     celda(if (e.carpeta) "-" else formatearTamano(e.comprimido)),
                     celda(e.fecha),
@@ -209,19 +225,33 @@ class LectorZip : LectorDocumento {
 
     private fun sumarSaturado(a: Long, b: Long): Long = if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
 
-    /** Lee hasta [maximo] bytes; devuelve `null` si la entrada tiene más. */
-    private fun leerAcotado(entrada: InputStream, maximo: Long): ByteArray? {
-        val salida = ByteArrayOutputStream()
+    /** Últimos bytes del archivo ([datos]) y posición absoluta del primero ([base]). */
+    private class Ventana(val datos: ByteArray, val base: Long)
+
+    /** Lee en flujo conservando solo los últimos [tamVentana] bytes; `null` si se pasa de [topeLectura]. */
+    private fun leerVentana(entrada: InputStream): Ventana? {
+        val anillo = ByteArray(tamVentana)
         val buffer = ByteArray(8192)
         var total = 0L
         while (true) {
             val n = entrada.read(buffer)
             if (n < 0) break
             total += n
-            if (total > maximo) return null
-            salida.write(buffer, 0, n)
+            if (total > topeLectura) return null
+            val saltar = maxOf(0, n - tamVentana) // si el bloque es mayor que la ventana, solo importa su final
+            val util = n - saltar
+            val destino = ((total - util) % tamVentana).toInt()
+            val primero = minOf(util, tamVentana - destino)
+            System.arraycopy(buffer, saltar, anillo, destino, primero)
+            if (util > primero) System.arraycopy(buffer, saltar + primero, anillo, 0, util - primero)
         }
-        return salida.toByteArray()
+        val largo = minOf(total, tamVentana.toLong()).toInt()
+        val datos = ByteArray(largo)
+        val inicio = if (total <= tamVentana) 0 else (total % tamVentana).toInt()
+        val primero = minOf(largo, tamVentana - inicio)
+        System.arraycopy(anillo, inicio, datos, 0, primero)
+        if (largo > primero) System.arraycopy(anillo, 0, datos, primero, largo - primero)
+        return Ventana(datos, total - largo)
     }
 
     /** Posición del registro de fin de directorio central, buscando hacia atrás en los últimos 65 557 bytes. */
@@ -251,7 +281,7 @@ class LectorZip : LectorDocumento {
         val h = hora shr 11
         val m = (hora shr 5) and 0x3F
         if (dia == 0 || mes !in 1..12 || d !in 1..31 || h > 23 || m > 59) return ""
-        return "%04d-%02d-%02d %02d:%02d".format(anio, mes, d, h, m)
+        return String.format(java.util.Locale.ROOT, "%04d-%02d-%02d %02d:%02d", anio, mes, d, h, m)
     }
 
     private fun rutaPeligrosa(n: String): Boolean {
@@ -267,16 +297,18 @@ class LectorZip : LectorDocumento {
     }
 
     private fun esOculto(c: Char): Boolean =
-        Character.isISOControl(c) || c in '‪'..'‮' || c in '⁦'..'⁩' ||
-            c in '​'..'‏' || c == '⁠' || c == '﻿'
-
+        Character.isISOControl(c) || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069' ||
+            c in '\u200B'..'\u200F' || c == '\u2060' || c == '\uFEFF' || c == '\u00AD' || c == '\u061C' ||
+            c == '\u180E' || c in '\u2061'..'\u2064'
     private fun nombreEngannoso(n: String): Boolean = n.any(::esOculto)
+
+    private fun acortar(n: String): String = if (n.length > 255) n.substring(0, 255) + "\u2026" else n
 
     /** Muestra los caracteres de control, bidireccionales y de ancho cero como `<U+XXXX>`. */
     private fun visible(n: String): String {
         if (!n.any(::esOculto)) return n
         val sb = StringBuilder()
-        for (c in n) if (esOculto(c)) sb.append("<U+%04X>".format(c.code)) else sb.append(c)
+        for (c in n) if (esOculto(c)) sb.append(String.format(java.util.Locale.ROOT, "<U+%04X>", c.code)) else sb.append(c)
         return sb.toString()
     }
 
@@ -286,7 +318,7 @@ class LectorZip : LectorDocumento {
         val ext = EJECUTABLES.firstOrNull { archivo.endsWith(it) } ?: return false
         val base = archivo.removeSuffix(ext)
         val punto = base.lastIndexOf('.')
-        return punto > 0 && punto < base.length - 1
+        return punto > 0 && base.substring(punto + 1) in EXT_DOCUMENTO
     }
 
     private companion object {
@@ -304,6 +336,13 @@ class LectorZip : LectorDocumento {
         const val DOBLE = "doble extensión ejecutable"
         const val DUPLICADO = "duplicado"
         val TIPOS = listOf(PELIGROSA, CIFRADO, BOMBA, ENGANOSO, DOBLE, DUPLICADO)
+
+        const val VENTANA_FINAL = 16 * 1024 * 1024
+        const val TOPE_LECTURA = 4L * 1024 * 1024 * 1024
+        val EXT_DOCUMENTO = setOf(
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "odt",
+            "jpg", "jpeg", "png", "gif", "mp3", "mp4", "zip",
+        )
 
         val EJECUTABLES = listOf(".exe", ".bat", ".cmd", ".scr", ".js", ".vbs", ".apk", ".jar")
 
