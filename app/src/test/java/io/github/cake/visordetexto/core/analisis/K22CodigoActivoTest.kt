@@ -393,4 +393,74 @@ class K22CodigoActivoTest {
         )
         assertTrue(detector.nombre.isNotBlank())
     }
-}
+
+    // ---------------------------------------------------------------- ronda 2
+
+    private fun medir(etiqueta: String, bytes: ByteArray): List<Hallazgo> {
+        val ini = System.nanoTime()
+        val h = analizar(bytes)
+        val ms = (System.nanoTime() - ini) / 1_000_000
+        println("K22_R2_TIEMPO $etiqueta = $ms ms")
+        assertTrue("$etiqueta tardó $ms ms", ms < 3000)
+        return h
+    }
+
+    @Test
+    fun K22_R2_relsHostil1MiB() {
+        medir("rels", zip("word/_rels/document.xml.rels" to "<Relationship " + "a".repeat(1024 * 1024)))
+        medir("rels2", zip("word/_rels/document.xml.rels" to "<Relationship a=\"" + "a".repeat(1024 * 1024) + ">"))
+    }
+
+    @Test
+    fun K22_R2_instrTextHostil8MiB() {
+        val texto = "<w:instrText ".repeat(8 * 1024 * 1024 / 13)
+        medir("instrText", zip("word/document.xml" to texto))
+        medir("instrText2", zip("word/document.xml" to "<w:instrText>".repeat(8 * 1024 * 1024 / 13)))
+        medir("instr", zip("word/document.xml" to "w:instr=\"".repeat(8 * 1024 * 1024 / 9)))
+    }
+
+    @Test
+    fun K22_R2_contentXmlHostil() {
+        val trozo = "office:event-listener script:event-listene <office:event-listener "
+        val texto = trozo.repeat(8 * 1024 * 1024 / trozo.length)
+        medir("content", zip("content.xml" to texto))
+    }
+
+    @Test
+    fun K22_R2_ddeConComillasYEnEncabezado() {
+        val d = """<w:hdr><w:instrText> "DDEAUTO calc" </w:instrText></w:hdr>"""
+        assertEquals(setOf("K22_DDE"), codigos(analizar(zip("word/header1.xml" to d))))
+        val q = """<w:ftr><w:instrText>&quot;dde x</w:instrText></w:ftr>"""
+        assertEquals(setOf("K22_DDE"), codigos(analizar(zip("word/footer2.xml" to q))))
+        assertEquals(setOf("K22_DDE"), codigos(analizar(zip("word/footnotes.xml" to d))))
+        assertEquals(setOf("K22_DDE"), codigos(analizar(zip("word/endnotes.xml" to d))))
+        assertTrue(analizar(zip("word/document.xml" to "<w:instrText> DDEX a</w:instrText>")).isEmpty())
+    }
+
+    @Test
+    fun K22_R2_htmlQueMencionaPdfSigueSiendoHtml() {
+        val html = "<html><!--" + "x".repeat(180) + " %PDF-1.4 --><script>a()</script></html>"
+        assertTrue(html.indexOf("%PDF-") > 100)
+        assertEquals(setOf("K22_SCRIPT_HTML"), codigos(analizar(html)))
+    }
+
+    @Test
+    fun K22_R2_docxYOdtTipicosSinHallazgos() {
+        val base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        val docx = zip(
+            "[Content_Types].xml" to """<Types><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>""",
+            "_rels/.rels" to rels("$base/officeDocument", "word/document.xml", null),
+            "word/_rels/document.xml.rels" to """<Relationships><Relationship Id="r1" Type="$base/styles" Target="styles.xml"/><Relationship Id="r2" Type="$base/hyperlink" Target="http://example.org" TargetMode="External"/></Relationships>""",
+            "word/styles.xml" to "<w:styles/>",
+            "word/document.xml" to """<w:document><w:p><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:fldSimple w:instr=" NUMPAGES "/></w:p></w:document>""",
+        )
+        assertTrue(analizar(docx).isEmpty())
+        val odt = zip(
+            "mimetype" to "application/vnd.oasis.opendocument.text",
+            "content.xml" to "<office:document-content><office:body/></office:document-content>",
+            "styles.xml" to "<office:document-styles/>",
+            "META-INF/manifest.xml" to "<manifest:manifest/>",
+            "Basic/script-lc.xml" to "<library:libraries/>",
+        )
+        assertTrue(analizar(odt).isEmpty())
+    }}

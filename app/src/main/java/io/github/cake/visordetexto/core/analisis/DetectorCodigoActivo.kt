@@ -54,7 +54,7 @@ class DetectorCodigoActivo internal constructor(private val tamanoTrozo: Int) : 
             if (n > 0) envuelta.unread(cab, 0, n)
             val inicio = String(cab, 0, n, Charsets.ISO_8859_1)
             when {
-                inicio.contains("%PDF-") -> escanearPdf(envuelta, limites, r)
+                inicio.take(16).contains("%PDF-") -> escanearPdf(envuelta, limites, r)
                 inicio.trimStart().startsWith("{\\rtf") -> escanearRtf(envuelta, limites, r)
                 inicio.startsWith("PK") -> escanearZip(envuelta, limites, r)
                 else -> escanearHtmlEntrada(envuelta, limites, r)
@@ -126,7 +126,7 @@ class DetectorCodigoActivo internal constructor(private val tamanoTrozo: Int) : 
                 }
             }
             bajo.endsWith(".rels") -> revisarRels(nombre, String(zip.prefijo(K22_MAX_PARTE), Charsets.UTF_8), r)
-            bajo == "word/document.xml" -> revisarDde(nombre, String(zip.prefijo(K22_MAX_XML), Charsets.UTF_8), r)
+            esParteDde(bajo) -> revisarDde(nombre, String(zip.prefijo(K22_MAX_XML), Charsets.UTF_8), r)
             bajo == "content.xml" -> {
                 val texto = String(zip.prefijo(K22_MAX_XML), Charsets.UTF_8)
                 val m = when {
@@ -138,6 +138,11 @@ class DetectorCodigoActivo internal constructor(private val tamanoTrozo: Int) : 
             }
         }
     }
+
+    private fun esParteDde(bajo: String): Boolean =
+        bajo == "word/document.xml" || bajo == "word/footnotes.xml" || bajo == "word/endnotes.xml" ||
+            (bajo.startsWith("word/header") && bajo.endsWith(".xml")) ||
+            (bajo.startsWith("word/footer") && bajo.endsWith(".xml"))
 
     /** Devuelve la ruta de [nombre] hasta e incluyendo la carpeta [carpeta] (sin distinguir mayúsculas). */
     private fun carpetaHasta(nombre: String, carpeta: String): String {
@@ -152,18 +157,36 @@ class DetectorCodigoActivo internal constructor(private val tamanoTrozo: Int) : 
             if (ini < 0) return
             val fin = xml.indexOf('>', ini)
             if (fin < 0) return
-            val etiqueta = xml.substring(ini, fin)
             i = fin
+            if (fin - ini > K22_MAX_ETIQUETA) continue // etiqueta demasiado larga: se descarta
             var tipo = ""
             var modo = ""
             var destino = ""
-            for (m in K22_ATRIBUTO.findAll(etiqueta)) {
-                val v = m.groupValues[2].ifEmpty { m.groupValues[3] }
-                when (m.groupValues[1].lowercase()) {
-                    "type" -> tipo = v
-                    "targetmode" -> modo = v
-                    "target" -> destino = v
+            val et = xml.substring(ini, fin)
+            var pos = 0
+            while (pos < et.length) {
+                val eq = et.indexOf('=', pos)
+                if (eq < 0) break
+                var a = eq
+                while (a > pos && et[a - 1] == ' ') a--
+                var c = a
+                while (c > pos && (et[c - 1].isLetter() || et[c - 1] == ':')) c--
+                val clave = et.substring(c, a).lowercase()
+                var v = eq + 1
+                while (v < et.length && et[v] == ' ') v++
+                if (v >= et.length || (et[v] != '"' && et[v] != '\'')) {
+                    pos = eq + 1
+                    continue
                 }
+                val cierre = et.indexOf(et[v], v + 1)
+                if (cierre < 0) break
+                val valor = et.substring(v + 1, cierre)
+                when (clave) {
+                    "type" -> tipo = valor
+                    "targetmode" -> modo = valor
+                    "target" -> destino = valor
+                }
+                pos = cierre + 1
             }
             if (!modo.equals("External", ignoreCase = true)) continue
             val t = tipo.lowercase()
@@ -175,16 +198,58 @@ class DetectorCodigoActivo internal constructor(private val tamanoTrozo: Int) : 
         }
     }
 
+    /** Busca campos DDE en w:instrText y en el atributo w:instr de w:fldSimple, de forma lineal. */
     private fun revisarDde(ubicacion: String, xml: String, r: K22Reunidor) {
-        for (m in K22_INSTRUCCION.findAll(xml)) {
-            val instr = (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value ?: "").trim()
-            var k = 0
-            while (k < instr.length && instr[k].isLetter()) k++
-            val palabra = instr.substring(0, k).lowercase()
-            if (palabra == "dde" || palabra == "ddeauto") r.agregar("K22_DDE", ubicacion, instr)
+        var i = 0
+        while (true) {
+            val ini = xml.indexOf("<w:instrText", i)
+            if (ini < 0) break
+            val gt = xml.indexOf('>', ini)
+            if (gt < 0) break
+            if (xml[gt - 1] == '/') {
+                i = gt + 1
+                continue
+            }
+            val fin = xml.indexOf("</w:instrText>", gt)
+            if (fin < 0) break
+            if (fin - gt <= K22_MAX_ETIQUETA) anotarDde(ubicacion, xml.substring(gt + 1, fin), r)
+            i = fin + 14
+        }
+        i = 0
+        while (true) {
+            val ini = xml.indexOf("w:instr", i)
+            if (ini < 0) break
+            var j = ini + 7
+            i = j
+            while (j < xml.length && xml[j] == ' ') j++
+            if (j >= xml.length || xml[j] != '=') continue
+            j++
+            while (j < xml.length && xml[j] == ' ') j++
+            if (j >= xml.length || (xml[j] != '"' && xml[j] != '\'')) continue
+            val fin = xml.indexOf(xml[j], j + 1)
+            if (fin < 0) break
+            if (fin - j <= K22_MAX_ETIQUETA) anotarDde(ubicacion, xml.substring(j + 1, fin), r)
+            i = fin + 1
         }
     }
 
+    private fun anotarDde(ubicacion: String, instr: String, r: K22Reunidor) {
+        var k = 0
+        while (k < instr.length) {
+            val c = instr[k]
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '"' || c == '\'') {
+                k++
+            } else if (instr.startsWith("&quot;", k) || instr.startsWith("&apos;", k)) {
+                k += 6
+            } else {
+                break
+            }
+        }
+        var f = k
+        while (f < instr.length && instr[f].isLetter()) f++
+        val palabra = instr.substring(k, f).lowercase()
+        if (palabra == "dde" || palabra == "ddeauto") r.agregar("K22_DDE", ubicacion, instr.trim())
+    }
     // ---------------------------------------------------------------- PDF
 
     private fun escanearPdf(entrada: InputStream, limites: Limites, r: K22Reunidor) {
@@ -330,11 +395,10 @@ private const val K22_MAX_XML = 8 * 1024 * 1024
 private const val K22_MAX_NOMBRE_PDF = 64
 private const val K22_MAX_PALABRA_RTF = 32
 private const val K22_MAX_HALLAZGOS = 50
+private const val K22_MAX_ETIQUETA = 4096
 private const val K22_AVISO =
     " La app no lo ejecuta. Si abres el archivo en otro programa, no habilites macros ni contenido activo si no confías en el origen."
 
-private val K22_ATRIBUTO = Regex("""([A-Za-z:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
-private val K22_INSTRUCCION = Regex("""<w:instrText[^>]*>([^<]*)</w:instrText>|w:instr\s*=\s*"([^"]*)"|w:instr\s*=\s*'([^']*)'""")
 
 /** Se lanza cuando el ZIP no se puede seguir leyendo (límite o truncado). */
 private class K22ZipCortado : RuntimeException()
