@@ -8,6 +8,10 @@ import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.MetadatosArchivo
 import io.github.cake.visordetexto.android.ResultadoGeneracionPdf
 import io.github.cake.visordetexto.android.generarPdf
+import io.github.cake.visordetexto.core.analisis.Analizador
+import io.github.cake.visordetexto.core.analisis.ResultadoAnalisis
+import io.github.cake.visordetexto.core.analisis.detectoresArchivoRegistrados
+import io.github.cake.visordetexto.core.analisis.detectoresDocumentoRegistrados
 import io.github.cake.visordetexto.core.documento.CodigoError
 import io.github.cake.visordetexto.core.documento.Documento
 import io.github.cake.visordetexto.core.documento.EscritorDocumento
@@ -65,6 +69,21 @@ sealed interface EstadoDocumento {
     ) : EstadoDocumento
 }
 
+/** Estado del análisis de riesgo (K-07r). Nunca bloquea mostrar el archivo. */
+sealed interface EstadoAnalisis {
+    /** No hay archivo para analizar. */
+    data object Inactivo : EstadoAnalisis
+
+    /** El análisis está en curso. */
+    data object Analizando : EstadoAnalisis
+
+    /** El análisis terminó (puede ser parcial: ver [ResultadoAnalisis.completo]). */
+    class Listo(val resultado: ResultadoAnalisis) : EstadoAnalisis
+
+    /** No se pudo analizar (falló la clasificación por E/S o el motor). Sin resultado. */
+    data object NoDisponible : EstadoAnalisis
+}
+
 /**
  * Enruta cada archivo que se abre (K-44): lo clasifica leyendo sus metadatos y sus primeros 8 bytes
  * y lo manda al visor de texto, al visor de PDF o a la lectura con formato. También guarda las
@@ -82,6 +101,12 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     /** Texto pendiente para mostrar en un Snackbar; llamar a [mensajeMostrado] al mostrarlo. */
     val mensaje: StateFlow<String?> = _mensaje.asStateFlow()
 
+    private val _analisis = MutableStateFlow<EstadoAnalisis>(EstadoAnalisis.Inactivo)
+
+    /** Estado del análisis de riesgo del archivo abierto (K-07r). */
+    val analisis: StateFlow<EstadoAnalisis> = _analisis.asStateFlow()
+
+    private var trabajoAnalisis: Job? = null
     private var trabajoApertura: Job? = null
     private var trabajoGuardado: Job? = null
 
@@ -104,6 +129,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         alSalirDePdf: () -> Unit = {},
     ) {
         trabajoApertura?.cancel()
+        cancelarAnalisis()
         if (uri == null) {
             _estado.value = EstadoDocumento.Texto
             alSalirDePdf()
@@ -112,22 +138,27 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         }
         _estado.value = EstadoDocumento.Cargando
         trabajoApertura = viewModelScope.launch {
-            val resultado: EstadoDocumento? = try {
+            var falloEs = false
+            val clasificado: Clasificado = try {
                 withContext(Dispatchers.IO) { clasificarYLeer(uri) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                null
+                falloEs = true
+                Clasificado(null, null)
             } catch (e: SecurityException) {
-                null
+                falloEs = true
+                Clasificado(null, null)
             } catch (e: OutOfMemoryError) {
-                EstadoDocumento.Error(CodigoError.LIMITE_EXCEDIDO, mensajeParaError(CodigoError.LIMITE_EXCEDIDO))
+                Clasificado(EstadoDocumento.Error(CodigoError.LIMITE_EXCEDIDO, mensajeParaError(CodigoError.LIMITE_EXCEDIDO)), null)
             } catch (e: Throwable) {
-                EstadoDocumento.Error(CodigoError.DANADO, mensajeParaError(CodigoError.DANADO))
+                Clasificado(EstadoDocumento.Error(CodigoError.DANADO, mensajeParaError(CodigoError.DANADO)), null)
             }
             if (!isActive) return@launch
+            val resultado = clasificado.estado
             if (resultado != EstadoDocumento.Pdf) alSalirDePdf()
             if (resultado != null) alSalirDeTexto()
+            formatoSinLeer = if (resultado is EstadoDocumento.DemasiadoGrande) clasificado.formato else null
             when (resultado) {
                 null -> {
                     _estado.value = EstadoDocumento.Texto
@@ -139,6 +170,13 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 else -> _estado.value = resultado
             }
+            // K-07r: el análisis va DESPUÉS de fijar el estado de la vista y no la bloquea.
+            when (resultado) {
+                null -> if (falloEs) _analisis.value = EstadoAnalisis.NoDisponible else lanzarAnalisis(uri, clasificado.formato, null)
+                EstadoDocumento.Pdf -> lanzarAnalisis(uri, clasificado.formato ?: FormatoDocumento.PDF, null)
+                is EstadoDocumento.Listo -> lanzarAnalisis(uri, resultado.formato, resultado.documento)
+                else -> Unit
+            }
         }
     }
     /** Opción "abrir como texto" del mensaje de archivo demasiado grande. */
@@ -146,10 +184,51 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         trabajoApertura?.cancel()
         _estado.value = EstadoDocumento.Texto
         alTexto(uri)
+        lanzarAnalisis(uri, formatoSinLeer, null)
     }
 
-    /** Devuelve el estado destino, o null si el archivo debe ir al visor de texto. */
-    private fun clasificarYLeer(uri: Uri): EstadoDocumento? {
+    /** Formato del archivo "demasiado grande" ofrecido para abrir como texto (solo hilo principal). */
+    private var formatoSinLeer: FormatoDocumento? = null
+
+    private fun cancelarAnalisis() {
+        trabajoAnalisis?.cancel()
+        trabajoAnalisis = null
+        _analisis.value = EstadoAnalisis.Inactivo
+    }
+
+    /**
+     * K-07r: analiza el archivo original en su propio Job (Dispatchers.IO). Si falla o se cancela,
+     * la vista del archivo no se ve afectada. Solo lee [uri]; nunca escribe en él.
+     */
+    private fun lanzarAnalisis(uri: Uri, formato: FormatoDocumento?, documento: Documento?) {
+        trabajoAnalisis?.cancel()
+        _analisis.value = EstadoAnalisis.Analizando
+        val resolver = getApplication<Application>().contentResolver
+        trabajoAnalisis = viewModelScope.launch(Dispatchers.IO) {
+            val estadoFinal: EstadoAnalisis = try {
+                val analizador = Analizador(detectoresDocumentoRegistrados(), detectoresArchivoRegistrados())
+                val r = analizador.analizar(
+                    formato = formato,
+                    documento = documento,
+                    abrir = { resolver.openInputStream(uri) },
+                    cancelado = { !isActive },
+                )
+                EstadoAnalisis.Listo(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                EstadoAnalisis.NoDisponible
+            }
+            // Se publica en el hilo principal, el mismo que cancela: así un análisis viejo no pisa al nuevo.
+            withContext(Dispatchers.Main.immediate) { if (isActive) _analisis.value = estadoFinal }
+        }
+    }
+
+    /** Resultado de clasificar: el estado destino (null = visor de texto) y el formato detectado. */
+    private class Clasificado(val estado: EstadoDocumento?, val formato: FormatoDocumento?)
+
+    /** Devuelve el estado destino (null si el archivo debe ir al visor de texto) y el formato detectado. */
+    private fun clasificarYLeer(uri: Uri): Clasificado {
         val resolver = getApplication<Application>().contentResolver
         val meta = MetadatosArchivo.consultar(resolver, uri)
         val cabecera = leerCabecera(resolver.openInputStream(uri))
@@ -160,12 +239,13 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             if (porZip != null) formato = porZip
         }
         val tamano = meta.tamanoProveedor ?: tamanoPorDescriptor(uri)
-        return when (decidirVista(formato, tamano)) {
+        val destino: EstadoDocumento? = when (decidirVista(formato, tamano)) {
             VistaDestino.TEXTO -> null
             VistaDestino.PDF -> EstadoDocumento.Pdf
             VistaDestino.DEMASIADO_GRANDE -> EstadoDocumento.DemasiadoGrande(uri)
             VistaDestino.BLOQUES -> leerDocumento(uri, formato!!, meta.nombre)
         }
+        return Clasificado(destino, formato)
     }
 
     private fun leerDocumento(uri: Uri, formato: FormatoDocumento, nombre: String?): EstadoDocumento? {
