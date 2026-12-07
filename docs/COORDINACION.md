@@ -68,7 +68,33 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 ### Ola 1: fusionada en main (`92d016a`, PR #28 a #32). Prueba manual OK (N0, Camilo, 06-12)
 - Incidente del 06-12: GitHub Desktop operó sobre un worktree del coordinador y la carpeta de Camilo quedó en una rama vieja, por lo que la app instalada no tenía RTF ni XLSX. Se corrigió y se borraron los worktrees fusionados. El código de main estaba bien.
 
-### Ola 2: ramas listas (verificadas por el coordinador; falta el PR de Camilo)
+### Ola 2: fusionada en main (`1787051`, PR #33 a #37, 07-12)
+- El contenido de main es idéntico al verificado por el coordinador (`git diff 2e6c721 1787051` vacío): 645 pruebas, 11 saltadas, 0 fallos.
+- Prueba manual OK (N0, Camilo, 07-12): botón Análisis visible y conteos de Peligro/Precaución iguales a los esperados en las 3 muestras. **RF-05 con evidencia.**
+- Ola 0 OK (N0, Camilo, 07-12): búsqueda en grande_utf8.txt ("L00"), la primera coincidencia y "siguiente" avanzan de una en una. **RF-07 con evidencia.**
+- **Núcleo: 7 de 7 con evidencia.**
+
+### Ola 3: ramas listas (verificadas por el coordinador; falta el PR de Camilo)
+Organización: fase A con tres tarjetas de núcleo en paralelo, sin tocar la interfaz; fase B con un solo agente que conecta todo (es el único que toca MainActivity y los ViewModels).
+
+| Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
+|---|---|---|---|
+| K-16 reparar caracteres (RF-11), núcleo | k-16-reparar-caracteres @ 588ca84 | 19 | Sonnet: CAMBIOS REQUERIDOS (dañaba alemán y francés correctos: "groß“" → "groߓ") → lista blanca de alfabetos en ronda 2 |
+| K-23 narrador (RF-01), núcleo + Narrador Android | k-23-narrador @ 97ca57e | 10 (+3 instrumentadas) | Sonnet: CAMBIOS REQUERIDOS (estado Error sin salida, init tardío) → ronda 2 |
+| K-19 metadatos (RF-02), núcleo | k-19-metadatos @ 6a96bae | 34 | Sonnet: CAMBIOS REQUERIDOS (PDF entero en memoria, ruta absoluta de XLSX sin quitar) → ronda 2. El coordinador aflojó un tope de tiempo de prueba (3 → 10 s) |
+| K-ola3 interfaz (fase B) | k-ola3-interfaz @ 4951865 + este documento | 12 (+8 instrumentadas) | Opus: APROBADO con observaciones → ronda 2: `abrirSalidaSegura` compara el archivo físico (st_dev/st_ino) antes de escribir, en las tres escrituras |
+
+- Cuenta (corrida del coordinador con `clean --rerun-tasks`): 645 + 19 + 10 + 34 + 12 = **720 / 11 saltadas / 0 fallos**; assembleDebug y compileDebugAndroidTestKotlin OK. Instrumentadas en el emulador (agentes): KOla3PanelesTest 5/5, KOla3DestinoSeguroTest 3/3, K23NarradorInstrumentadoTest 3/3, K44VistaBloquesInstrumentadoTest 4/4.
+- Orden de fusión: K-16 → K-23 → K-19 → k-ola3-interfaz.
+- Muestras en `app\build\ola3`; resultado esperado del motor en `app\build\ola3\resultado.txt`.
+- Límites conocidos:
+  - K-16 no repara fragmentos pegados a un carácter correcto ("ñÃ©").
+  - K-19 no quita comentarios, cambios con autor, miniaturas ni datos de las imágenes (solo avisa). En PDF gana la última aparición de /Info.
+  - K-23: un TXT muy grande tarda en empezar a hablar, y las líneas de más de 4096 caracteres se narran cortadas.
+  - Si el proveedor no admite "rw", el destino se compara solo por URI.
+  - Reparar no rehace el análisis K-07r.
+
+### Ola 2: detalle de ramas (histórico)
 Diseño: docs/K-07r.md (modelo de hallazgos, detectores de documento y de archivo, motor y panel). Todo se comunica como reducción de riesgo; sin hallazgos el panel dice "No se encontraron señales de riesgo conocidas", nunca "seguro".
 
 | Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
