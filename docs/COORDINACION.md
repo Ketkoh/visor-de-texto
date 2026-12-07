@@ -65,6 +65,26 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
   - Fechas de XLSX: se muestran como número serial, con aviso.
   - detectarFormatoZip descomprime hasta 200 MiB en un ZIP genérico antes de listarlo.
 
+### Ola 1: fusionada en main (`92d016a`, PR #28 a #32). Prueba manual OK (N0, Camilo, 06-12)
+- Incidente del 06-12: GitHub Desktop operó sobre un worktree del coordinador y la carpeta de Camilo quedó en una rama vieja, por lo que la app instalada no tenía RTF ni XLSX. Se corrigió y se borraron los worktrees fusionados. El código de main estaba bien.
+
+### Ola 2: ramas listas (verificadas por el coordinador; falta el PR de Camilo)
+Diseño: docs/K-07r.md (modelo de hallazgos, detectores de documento y de archivo, motor y panel). Todo se comunica como reducción de riesgo; sin hallazgos el panel dice "No se encontraron señales de riesgo conocidas", nunca "seguro".
+
+| Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
+|---|---|---|---|
+| K-07r hallazgos, motor y panel Análisis | k-07r-analisis @ af64f85 | 19 | Sonnet: CAMBIOS REQUERIDOS (carrera al publicar el resultado, falso "análisis incompleto" al cerrar la entrada, textos sin filtrar) → corregido en ronda 2 |
+| K-20 texto camuflado | k-20-texto-camuflado @ 91f22a6 | 46 | Sonnet: APROBADO con observaciones (falso positivo con griego científico "5μm") → corregido en ronda 2 |
+| K-21 enlaces engañosos | k-21-enlaces @ 2b2da54 | 16 | Coordinador: falso positivo con nombres de archivo (ronda 2). Sonnet: CAMBIOS REQUERIDOS (barras raras, texto con palabras alrededor, PELIGRO perdido por cupo) → corregido en ronda 3 |
+| K-22 scripts y macros | k-22-codigo-activo @ b95c0e9 | 44 | Sonnet: CAMBIOS REQUERIDOS (regex cuadrático: 49 s con 40 000 caracteres) → sin regex en ronda 2 (8 MiB hostil en 127 ms). Ronda 3: `href="javascript:"` en HTML, que LectorHtml descarta antes de K-21 |
+| Conexión ola 2 | k-ola2-conexion | 1 (extremo a extremo) | Coordinador: registro de los 5 detectores |
+
+- Cuenta en la rama de conexión: 519 + 19 + 46 + 16 + 44 + 1 = **645 / 11 saltadas / 0 fallos** (634 ejecutadas); assembleDebug y compileDebugAndroidTestKotlin OK. Corrida del coordinador con `--rerun-tasks`.
+- Muestras: el motor da 3 hallazgos en el TXT, 8 en el HTML y 4 en el DOCX (insignia esperada: 3, 7 y 4, porque la insignia no cuenta los informativos).
+- Orden de fusión: K-07r → K-20 → K-21 → K-22 → conexión.
+- Muestras para la prueba manual en `app\build\ola2` (TXT, HTML, DOCX); el resultado esperado del motor está en `app\build\ola2\resultado.txt`.
+- Límites conocidos: K-20 no mira el color de fondo ni estilos heredados o CSS. K-21 usa un dominio registrable aproximado, sin lista de sufijos públicos. K-22 no descomprime flujos de PDF, solo avisa que el análisis es parcial. Los detectores de archivo deducen el formato por los primeros bytes porque la interfaz no lo recibe.
+
 ## Estado de main al 06-12 (K-44 fusionada; verificado por el coordinador)
 - main = `4e36c5e` (PR #24, K-44, CI verde). Antes, el PR #23 trajo el estado del 02-12.
 - **K-44:** dos rondas, ambas sobre la rama `k-44-integracion`.
