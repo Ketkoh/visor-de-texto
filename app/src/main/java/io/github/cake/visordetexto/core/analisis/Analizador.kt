@@ -3,6 +3,8 @@ package io.github.cake.visordetexto.core.analisis
 import io.github.cake.visordetexto.core.documento.Documento
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.documento.Limites
+import io.github.cake.visordetexto.core.reparacion.DetectorMojibakeDocumento
+import io.github.cake.visordetexto.core.reparacion.DetectorMojibakeTxt
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
@@ -17,6 +19,7 @@ data class ResultadoAnalisis(val hallazgos: List<Hallazgo>, val completo: Boolea
 fun detectoresDocumentoRegistrados(): List<DetectorDocumento> = listOf(
     DetectorTextoCamuflado(), // K-20
     DetectorEnlaces(), // K-21
+    DetectorMojibakeDocumento(), // K-16
 )
 
 /** Detectores que usa la app sobre los bytes del archivo. K-20, K-21 y K-22 los agregan aquí. */
@@ -24,6 +27,7 @@ fun detectoresArchivoRegistrados(): List<DetectorArchivo> = listOf(
     DetectorTextoCamufladoPlano(), // K-20
     DetectorTextoOculto(), // K-20
     DetectorCodigoActivo(), // K-22
+    DetectorMojibakeTxt(), // K-16
 )
 
 /**

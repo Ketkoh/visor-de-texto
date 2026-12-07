@@ -7,7 +7,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.MetadatosArchivo
 import io.github.cake.visordetexto.android.ResultadoGeneracionPdf
+import io.github.cake.visordetexto.android.borrarDestinoSaf
+import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.android.generarPdf
+import io.github.cake.visordetexto.core.reparacion.ReparadorMojibake
+import io.github.cake.visordetexto.ui.nombreConSufijo
 import io.github.cake.visordetexto.core.analisis.Analizador
 import io.github.cake.visordetexto.core.analisis.ResultadoAnalisis
 import io.github.cake.visordetexto.core.analisis.detectoresArchivoRegistrados
@@ -40,6 +44,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 
 /** Qué muestra el área de lectura (K-44). */
 sealed interface EstadoDocumento {
@@ -68,6 +74,12 @@ sealed interface EstadoDocumento {
         val filas: List<FilaPreparada>,
     ) : EstadoDocumento
 }
+
+/**
+ * Archivo abierto, en CUALQUIER ruta (texto, PDF o bloques). [uri] es el ORIGEN: nunca se escribe en él.
+ * [formato] es el detectado al clasificar (null si no se reconoce).
+ */
+data class ArchivoActual(val uri: Uri, val formato: FormatoDocumento?, val nombre: String?)
 
 /** Estado del análisis de riesgo (K-07r). Nunca bloquea mostrar el archivo. */
 sealed interface EstadoAnalisis {
@@ -106,6 +118,19 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     /** Estado del análisis de riesgo del archivo abierto (K-07r). */
     val analisis: StateFlow<EstadoAnalisis> = _analisis.asStateFlow()
 
+    private val _archivo = MutableStateFlow<ArchivoActual?>(null)
+
+    /** Archivo abierto (uri, formato y nombre) en todas las rutas; null sin archivo o mientras carga. */
+    val archivo: StateFlow<ArchivoActual?> = _archivo.asStateFlow()
+
+    /** Documento tal como se leyó, guardado al reparar caracteres para poder deshacer (solo uno). */
+    private var originalSinReparar: EstadoDocumento.Listo? = null
+    private val _hayOriginalReparado = MutableStateFlow(false)
+
+    /** true mientras hay un original guardado: el menú ofrece "Deshacer reparación". */
+    val hayOriginalReparado: StateFlow<Boolean> = _hayOriginalReparado.asStateFlow()
+
+    private var trabajoReparacion: Job? = null
     private var trabajoAnalisis: Job? = null
     private var trabajoApertura: Job? = null
     private var trabajoGuardado: Job? = null
@@ -130,6 +155,8 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         trabajoApertura?.cancel()
         cancelarAnalisis()
+        descartarReparacion()
+        _archivo.value = null
         if (uri == null) {
             _estado.value = EstadoDocumento.Texto
             alSalirDePdf()
@@ -159,6 +186,12 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             if (resultado != EstadoDocumento.Pdf) alSalirDePdf()
             if (resultado != null) alSalirDeTexto()
             formatoSinLeer = if (resultado is EstadoDocumento.DemasiadoGrande) clasificado.formato else null
+            // Se publica junto con el estado de la vista; sin enrutar (error o lectura fallida) no hay archivo.
+            _archivo.value = if (resultado is EstadoDocumento.Error || (resultado == null && falloEs)) {
+                null
+            } else {
+                ArchivoActual(uri, clasificado.formato, clasificado.nombre)
+            }
             when (resultado) {
                 null -> {
                     _estado.value = EstadoDocumento.Texto
@@ -225,7 +258,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /** Resultado de clasificar: el estado destino (null = visor de texto) y el formato detectado. */
-    private class Clasificado(val estado: EstadoDocumento?, val formato: FormatoDocumento?)
+    private class Clasificado(val estado: EstadoDocumento?, val formato: FormatoDocumento?, val nombre: String? = null)
 
     /** Devuelve el estado destino (null si el archivo debe ir al visor de texto) y el formato detectado. */
     private fun clasificarYLeer(uri: Uri): Clasificado {
@@ -245,7 +278,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             VistaDestino.DEMASIADO_GRANDE -> EstadoDocumento.DemasiadoGrande(uri)
             VistaDestino.BLOQUES -> leerDocumento(uri, formato!!, meta.nombre)
         }
-        return Clasificado(destino, formato)
+        return Clasificado(destino, formato, meta.nombre)
     }
 
     private fun leerDocumento(uri: Uri, formato: FormatoDocumento, nombre: String?): EstadoDocumento? {
@@ -290,6 +323,120 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun esZip(c: ByteArray): Boolean =
         c.size >= 4 && c[0] == 0x50.toByte() && c[1] == 0x4B.toByte() && c[2] == 0x03.toByte() && c[3] == 0x04.toByte()
+
+    private fun descartarReparacion() {
+        trabajoReparacion?.cancel()
+        originalSinReparar = null
+        _hayOriginalReparado.value = false
+    }
+
+    /**
+     * K-16, vista de bloques: repara los caracteres rotos del documento mostrado. El trabajo corre en IO;
+     * el [EstadoDocumento.Listo] se reemplaza (con las filas rehechas) y el original queda en memoria
+     * para [deshacerReparacion]. No escribe nada: para guardar la versión reparada se usa Convertir.
+     */
+    fun repararCaracteres() {
+        val actual = _estado.value as? EstadoDocumento.Listo ?: return
+        if (originalSinReparar != null) return
+        trabajoReparacion?.cancel()
+        trabajoReparacion = viewModelScope.launch {
+            try {
+                val (reparado, cantidad, filas) = withContext(Dispatchers.IO) {
+                    val (doc, n) = ReparadorMojibake.repararDocumento(actual.documento)
+                    Triple(doc, n, if (n > 0) prepararFilas(doc) else emptyList())
+                }
+                // Si mientras tanto se abrió otro archivo o se cambió la vista, el resultado se descarta.
+                if (_estado.value !== actual) return@launch
+                if (cantidad == 0) {
+                    _mensaje.value = "No se encontraron caracteres rotos."
+                    return@launch
+                }
+                originalSinReparar = actual
+                _hayOriginalReparado.value = true
+                _estado.value = EstadoDocumento.Listo(reparado, actual.formato, actual.nombre, actual.uri, filas)
+                _mensaje.value = "Se repararon $cantidad fragmentos. El archivo original no cambió; " +
+                    "usa Convertir para guardar la versión reparada."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _mensaje.value = "No se pudieron reparar los caracteres"
+            }
+        }
+    }
+
+    /** Vuelve al documento tal como se leyó, si hay un original guardado por [repararCaracteres]. */
+    fun deshacerReparacion() {
+        val original = originalSinReparar ?: return
+        trabajoReparacion?.cancel()
+        originalSinReparar = null
+        _hayOriginalReparado.value = false
+        _estado.value = original
+        _mensaje.value = "Reparación deshecha."
+    }
+
+    /**
+     * K-16, TXT: escribe en [destino] (un archivo NUEVO elegido con el selector del sistema) la versión
+     * reparada del TXT abierto. Lee el origen como UTF-8 (los bytes inválidos pasan a U+FFFD) y repara
+     * por trozos con [ReparadorMojibake.repararFlujo], sin cargar el archivo entero. Rechaza un destino
+     * igual al origen y, si algo falla, borra el destino a medias.
+     */
+    fun repararTxt(destino: Uri) {
+        val origen = _archivo.value
+        if (origen == null) {
+            _mensaje.value = "No hay archivo para reparar"
+            return
+        }
+        if (esElOrigen(destino, origen.uri)) {
+            _mensaje.value = "No se puede sobrescribir el archivo original"
+            return
+        }
+        if (trabajoGuardado?.isActive == true) {
+            _mensaje.value = "Ya hay un guardado en curso"
+            return
+        }
+        val sugerido = nombreConSufijo(origen.nombre, FormatoDocumento.TXT, "_reparado")
+        trabajoGuardado = viewModelScope.launch {
+            val texto = try {
+                withContext(Dispatchers.IO) { escribirReparado(origen.uri, destino, sugerido) { !isActive } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                "No se pudo guardar el archivo reparado"
+            }
+            _mensaje.value = texto
+        }
+    }
+
+    private fun escribirReparado(origen: Uri, destino: Uri, sugerido: String, cancelado: () -> Boolean): String {
+        val resolver = getApplication<Application>().contentResolver
+        val cantidad: Int
+        try {
+            val entrada = resolver.openInputStream(origen) ?: throw IOException("sin entrada")
+            val salida = try {
+                resolver.openOutputStream(destino, "w") ?: throw IOException("sin salida")
+            } catch (e: Throwable) {
+                entrada.close()
+                throw e
+            }
+            cantidad = entrada.use { e ->
+                salida.use { s ->
+                    // InputStreamReader con UTF-8 reemplaza los bytes inválidos por U+FFFD.
+                    val lector = InputStreamReader(e, Charsets.UTF_8)
+                    val escritor = OutputStreamWriter(s, Charsets.UTF_8)
+                    val n = ReparadorMojibake.repararFlujo(lector, escritor, cancelado)
+                    escritor.flush()
+                    if (cancelado()) throw CancellationException("reparación cancelada")
+                    n
+                }
+            }
+        } catch (e: Throwable) {
+            borrarDestinoSaf(resolver, destino)
+            if (e is CancellationException) throw e
+            return "No se pudo guardar el archivo reparado"
+        }
+        val nombre = MetadatosArchivo.consultar(resolver, destino).nombre ?: sugerido
+        return "Guardado: $nombre ($cantidad fragmentos reparados)"
+    }
 
     /**
      * Guarda el documento abierto en [destino] con el formato [formato] (TXT, MD o PDF).
