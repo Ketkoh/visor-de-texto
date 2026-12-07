@@ -36,7 +36,11 @@ class NarradorViewModel(application: Application) : AndroidViewModel(application
 
     private var narrador: Narrador? = null
     private var trabajo: Job? = null
-    private var velocidadElegida = 1.0f
+    private val _velocidadActual = MutableStateFlow(1.0f)
+
+    /** Velocidad de lectura elegida (0.5 a 2.0), para que la interfaz marque la activa. */
+    val velocidadActual: StateFlow<Float> = _velocidadActual.asStateFlow()
+    private val velocidadElegida: Float get() = _velocidadActual.value
 
     private fun obtenerNarrador(): Narrador {
         narrador?.let { return it }
@@ -78,7 +82,7 @@ class NarradorViewModel(application: Application) : AndroidViewModel(application
 
     /** Cambia la velocidad de lectura (0.5 a 2.0). */
     fun velocidad(v: Float) {
-        velocidadElegida = v
+        _velocidadActual.value = if (v.isNaN()) 1.0f else v.coerceIn(0.5f, 2.0f)
         narrador?.velocidad(v)
     }
 

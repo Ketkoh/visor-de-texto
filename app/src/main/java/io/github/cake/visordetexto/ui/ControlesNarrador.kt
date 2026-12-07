@@ -11,10 +11,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -40,9 +36,9 @@ fun ControlesNarrador(
     alDetener: () -> Unit,
     alCambiarVelocidad: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    velocidad: Float = 1f,
 ) {
     if (estado is EstadoNarrador.Inactivo || estado is EstadoNarrador.Listo) return
-    var velocidad by remember { mutableFloatStateOf(1f) }
     Surface(
         modifier = modifier.fillMaxWidth().testTag("controles_narrador"),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -93,10 +89,7 @@ fun ControlesNarrador(
                         for ((valor, texto) in VELOCIDADES) {
                             FilterChip(
                                 selected = velocidad == valor,
-                                onClick = {
-                                    velocidad = valor
-                                    alCambiarVelocidad(valor)
-                                },
+                                onClick = { alCambiarVelocidad(valor) },
                                 label = { Text(texto) },
                                 modifier = Modifier.semantics {
                                     contentDescription = "Velocidad de lectura $texto"

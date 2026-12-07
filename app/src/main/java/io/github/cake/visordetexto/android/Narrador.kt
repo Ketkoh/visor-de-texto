@@ -35,7 +35,14 @@ private const val AVISO_IDIOMA = "El motor de voz no soporta el idioma del dispo
  * generación: los callbacks de una generación anterior se ignoran. Los callbacks llegan en un hilo
  * del motor, por eso el estado interno se protege con un candado y se publica en un [StateFlow].
  */
-class Narrador(contexto: Context) {
+class Narrador internal constructor(
+    contexto: Context,
+    // Permite a las pruebas forzar un fallo de inicialización; en la app es siempre el motor del sistema.
+    private val fabricaMotor: (Context, TextToSpeech.OnInitListener) -> TextToSpeech,
+) {
+
+    /** Usa el motor de voz predeterminado del sistema. */
+    constructor(contexto: Context) : this(contexto, { c, oyente -> TextToSpeech(c, oyente) })
 
     private val contexto = contexto.applicationContext
     private val candado = Any()
@@ -58,6 +65,12 @@ class Narrador(contexto: Context) {
     private var velocidad = 1.0f
     private var pendiente: Pair<List<FragmentoNarracion>, Int>? = null
 
+    // Token de cada inicialización: un onInit de una instancia ya descartada se ignora.
+    private var tokenInit = 0
+
+    // Resultado de un onInit que llegó dentro del propio constructor de TextToSpeech.
+    private var resultadoSincrono: Pair<Int, Int>? = null
+
     /** Inicializa el motor. Si falla o no hay motor, el estado pasa a [EstadoNarrador.Error]. */
     fun preparar() {
         synchronized(candado) {
@@ -65,17 +78,39 @@ class Narrador(contexto: Context) {
             if (tts != null && _estado.value !is EstadoNarrador.Error) return
             descartarMotor()
             _estado.value = EstadoNarrador.Preparando
-            try {
-                tts = TextToSpeech(contexto) { codigo -> alIniciar(codigo) }
+            val miToken = ++tokenInit
+            resultadoSincrono = null
+            val nuevo = try {
+                val oyenteInit = TextToSpeech.OnInitListener { codigo -> alIniciar(miToken, codigo) }
+                fabricaMotor(contexto, oyenteInit)
             } catch (e: Exception) {
-                tts = null
-                fallar(MENSAJE_SIN_MOTOR_VOZ)
+                null
             }
+            if (nuevo == null) {
+                fallar(MENSAJE_SIN_MOTOR_VOZ)
+                return
+            }
+            tts = nuevo
+            val r = resultadoSincrono
+            resultadoSincrono = null
+            // Si el motor ya respondió dentro del constructor, se procesa ahora que hay instancia.
+            if (r != null && r.first == miToken) completarInicio(r.second)
         }
     }
 
-    private fun alIniciar(codigo: Int) {
+    private fun alIniciar(token: Int, codigo: Int) {
         synchronized(candado) {
+            if (token != tokenInit) return
+            if (tts == null) {
+                resultadoSincrono = token to codigo
+                return
+            }
+            completarInicio(codigo)
+        }
+    }
+
+    private fun completarInicio(codigo: Int) {
+        run {
             val motor = tts
             if (motor == null || codigo != TextToSpeech.SUCCESS) {
                 descartarMotor()
@@ -121,7 +156,10 @@ class Narrador(contexto: Context) {
                     preparar()
                 }
                 is EstadoNarrador.Preparando -> pendiente = fragmentos to desde
-                is EstadoNarrador.Error -> Unit
+                is EstadoNarrador.Error -> {
+                    pendiente = fragmentos to desde
+                    preparar()
+                }
                 else -> iniciar(fragmentos, desde)
             }
         }
@@ -153,7 +191,13 @@ class Narrador(contexto: Context) {
             generacion++
             tts?.stop()
             fragmentos = emptyList()
-            if (tts != null && _estado.value !is EstadoNarrador.Error) _estado.value = EstadoNarrador.Listo
+            when (_estado.value) {
+                // Sale del error: Listo si el motor sigue vivo, Inactivo si no.
+                is EstadoNarrador.Error -> _estado.value =
+                    if (tts != null) EstadoNarrador.Listo else EstadoNarrador.Inactivo
+                is EstadoNarrador.Inactivo, is EstadoNarrador.Preparando -> Unit
+                else -> if (tts != null) _estado.value = EstadoNarrador.Listo
+            }
         }
     }
 
@@ -182,6 +226,7 @@ class Narrador(contexto: Context) {
 
     private fun descartarMotor() {
         generacion++
+        tokenInit++
         try {
             tts?.stop()
             tts?.shutdown()
@@ -192,6 +237,7 @@ class Narrador(contexto: Context) {
     }
 
     private fun fallar(mensaje: String) {
+        pendiente = null
         _estado.value = EstadoNarrador.Error(mensaje)
     }
 

@@ -29,15 +29,35 @@ class K23NarradorInstrumentadoTest {
         val instrumentacion = InstrumentationRegistry.getInstrumentation()
         val narrador = Narrador(instrumentacion.targetContext)
         instrumentacion.runOnMainSync { narrador.preparar() }
-        val limite = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < limite) {
-            val e = narrador.estado.value
-            if (e is EstadoNarrador.Listo || e is EstadoNarrador.Error) break
-            Thread.sleep(100)
-        }
-        val final = narrador.estado.value
+        val final = esperarEstado(narrador) { it is EstadoNarrador.Listo || it is EstadoNarrador.Error }
         instrumentacion.runOnMainSync { narrador.liberar() }
         assertTrue("Estado final: $final", final is EstadoNarrador.Listo || final is EstadoNarrador.Error)
+    }
+
+    @Test
+    fun K23_narrador_errorSeRecuperaConDetener() {
+        val instrumentacion = InstrumentationRegistry.getInstrumentation()
+        // Android cae al motor por defecto si el nombre del motor no existe, así que el fallo se
+        // fuerza con una fábrica que avisa ERROR dentro del propio constructor (camino síncrono).
+        val narrador = Narrador(instrumentacion.targetContext) { c, oyente ->
+            val real = android.speech.tts.TextToSpeech(c) { }
+            oyente.onInit(android.speech.tts.TextToSpeech.ERROR)
+            real
+        }
+        instrumentacion.runOnMainSync { narrador.preparar() }
+        val error = esperarEstado(narrador) { it is EstadoNarrador.Error }
+        assertTrue("Estado: $error", error is EstadoNarrador.Error)
+        instrumentacion.runOnMainSync { narrador.detener() }
+        val tras = narrador.estado.value
+        instrumentacion.runOnMainSync { narrador.liberar() }
+        assertTrue("Tras detener: $tras", tras is EstadoNarrador.Inactivo)
+    }
+
+    /** Sondea hasta 30 s a que el estado cumpla [condicion]; devuelve el último estado visto. */
+    private fun esperarEstado(narrador: Narrador, condicion: (EstadoNarrador) -> Boolean): EstadoNarrador {
+        val limite = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < limite && !condicion(narrador.estado.value)) Thread.sleep(50)
+        return narrador.estado.value
     }
 
     @Test

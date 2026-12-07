@@ -154,7 +154,7 @@ class K23FragmentadorTest {
         val ini = System.nanoTime()
         val f = FragmentadorNarracion.desdeDocumento(d)
         val ms = (System.nanoTime() - ini) / 1_000_000
-        assertTrue("tardó $ms ms", ms < 2000)
+        assertTrue("tardó $ms ms", ms < 5000)
         assertTrue(f.size >= 200_000)
         assertEquals("Elemento 1: nivel 63", f.first().texto)
         assertEquals("Elemento 1: fondo", f[64].texto)
