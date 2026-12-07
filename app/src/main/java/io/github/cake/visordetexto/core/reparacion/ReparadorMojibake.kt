@@ -70,15 +70,40 @@ private fun k16Decodificar(s: String, ini: Int, fin: Int): String? {
     if (primero < 0xC2 || primero > 0xF4) return null
     val bytes = ByteArray(fin - ini)
     for (i in bytes.indices) bytes[i] = k16Byte(s[ini + i]).toByte()
-    return try {
+    val dec = try {
         Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes))
             .toString()
     } catch (e: CharacterCodingException) {
-        null
+        return null
     }
+    return if (k16Plausible(dec)) dec else null
+}
+
+/** Bloques de Unicode donde cae el resultado de un mojibake real. */
+private fun k16BloquePlausible(cp: Int): Boolean =
+    cp in 0x80..0x24F || cp in 0x370..0x4FF || cp in 0x590..0x6FF ||
+        cp in 0x2000..0x206F || cp in 0x20A0..0x20CF || cp in 0x2100..0x214F ||
+        cp in 0x3000..0x9FFF || cp in 0xAC00..0xD7AF || cp in 0xFF00..0xFFEF || cp >= 0x1F000
+
+/**
+ * Evita falsos positivos con texto correcto ("groß“", "ÉTÉ !"): todos los caracteres deben caer
+ * en bloques plausibles, y griego, cirílico, hebreo o árabe exigen al menos 2 caracteres.
+ */
+private fun k16Plausible(dec: String): Boolean {
+    var cuenta = 0
+    var alfabetoNoLatino = false
+    var i = 0
+    while (i < dec.length) {
+        val cp = dec.codePointAt(i)
+        if (!k16BloquePlausible(cp)) return false
+        if (cp in 0x250..0x6FF) alfabetoNoLatino = true
+        cuenta++
+        i += Character.charCount(cp)
+    }
+    return !(alfabetoNoLatino && cuenta < 2)
 }
 
 /**
@@ -238,10 +263,18 @@ private fun k16Tramos(l: List<Tramo>, c: IntArray): List<Tramo> = l.map { t ->
     }
 }
 
-private fun k16Bloque(b: Bloque, c: IntArray): Bloque = when (b) {
+/** Profundidad máxima de listas que se repara; los niveles más profundos quedan intactos. */
+private const val K16_MAX_PROFUNDIDAD = 64
+
+private fun k16Bloque(b: Bloque, c: IntArray, prof: Int = 0): Bloque = when (b) {
     is Encabezado -> b.copy(tramos = k16Tramos(b.tramos, c))
     is Parrafo -> b.copy(tramos = k16Tramos(b.tramos, c))
-    is Lista -> b.copy(elementos = b.elementos.map { e -> ElementoLista(e.bloques.map { k16Bloque(it, c) }) })
+    is Lista ->
+        if (prof >= K16_MAX_PROFUNDIDAD) {
+            b
+        } else {
+            b.copy(elementos = b.elementos.map { e -> ElementoLista(e.bloques.map { k16Bloque(it, c, prof + 1) }) })
+        }
     is Tabla -> b.copy(filas = b.filas.map { fila -> fila.map { Celda(k16Tramos(it.tramos, c)) } })
     is BloqueCodigo -> b.copy(texto = k16Texto(b.texto, c) ?: b.texto)
     is Imagen -> b.copy(textoAlternativo = k16Texto(b.textoAlternativo, c))

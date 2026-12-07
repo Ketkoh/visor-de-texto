@@ -155,6 +155,34 @@ class K16ReparadorTest {
         assertEquals(m("Título"), doc.metadatos.titulo)
     }
 
+    @Test
+    fun K16_r2_falsosPositivosAlemanFrances() {
+        val intactos = listOf(
+            "„ganz groß“", "»groß«", "ÉTÉ !", "AÑ»",
+            "Größe »neu«", "Ça va ?",
+        )
+        for (t in intactos) {
+            val r = rep(t)
+            assertEquals(t, r.texto)
+            assertEquals(0, r.reparaciones)
+        }
+        assertEquals("привет", rep(moji("привет")).texto)
+        assertEquals("пр", rep("Ð¿Ñ€").texto)
+        assertEquals("日本", rep("æ—¥æœ¬").texto)
+        assertEquals("São", rep("SÃ£o").texto)
+        assertEquals("ß", rep("ÃŸ").texto)
+    }
+
+    @Test
+    fun K16_r2_listaAnidada5000NivelesNoLanza() {
+        var interior = ElementoLista(listOf(Parrafo(listOf(Tramo(moji("ñ"))))))
+        repeat(5000) { interior = ElementoLista(listOf(Lista(false, listOf(interior)))) }
+        val doc = Documento(Metadatos(FormatoDocumento.TXT), listOf(Lista(false, listOf(interior))), emptyList())
+        val (_, n) = ReparadorMojibake.repararDocumento(doc)
+        assertEquals(0, n)
+        assertTrue(DetectorMojibakeDocumento().detectar(doc).isEmpty())
+    }
+
     // ---------- A4 ----------
 
     @Test
