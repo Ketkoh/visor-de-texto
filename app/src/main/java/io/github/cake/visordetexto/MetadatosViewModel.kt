@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.cake.visordetexto.android.DestinoEsOrigenException
+import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.borrarDestinoSaf
 import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
@@ -94,6 +96,7 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
         val formato = actual?.formato
         if (actual == null || formato == null) {
             _mensaje.value = "No hay archivo para guardar"
+            borrarDestinoSaf(getApplication<Application>().contentResolver, destino)
             return
         }
         if (esElOrigen(destino, actual.uri)) {
@@ -102,6 +105,7 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
         }
         if (trabajoGuardado?.isActive == true) {
             _mensaje.value = "Ya hay un guardado en curso"
+            borrarDestinoSaf(getApplication<Application>().contentResolver, destino)
             return
         }
         cerrar()
@@ -126,7 +130,7 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
         try {
             val entrada = resolver.openInputStream(actual.uri) ?: throw java.io.IOException("sin entrada")
             val salida = try {
-                resolver.openOutputStream(destino, "w") ?: throw java.io.IOException("sin salida")
+                abrirSalidaSegura(resolver, actual.uri, destino) ?: throw java.io.IOException("sin salida")
             } catch (e: Throwable) {
                 entrada.close()
                 throw e
@@ -142,6 +146,8 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
                     return "No se pudo guardar la copia: ${resultado.detalle}"
                 }
             }
+        } catch (e: DestinoEsOrigenException) {
+            return "No se puede sobrescribir el archivo original" // nunca se borra: es el original
         } catch (e: Throwable) {
             borrarDestinoSaf(resolver, destino)
             if (e is CancellationException) throw e

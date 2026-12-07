@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.MetadatosArchivo
 import io.github.cake.visordetexto.android.ResultadoGeneracionPdf
 import io.github.cake.visordetexto.android.borrarDestinoSaf
+import io.github.cake.visordetexto.android.DestinoEsOrigenException
+import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.android.generarPdf
 import io.github.cake.visordetexto.core.reparacion.ReparadorMojibake
@@ -384,6 +386,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         val origen = _archivo.value
         if (origen == null) {
             _mensaje.value = "No hay archivo para reparar"
+            borrarDestino(destino)
             return
         }
         if (esElOrigen(destino, origen.uri)) {
@@ -392,6 +395,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         }
         if (trabajoGuardado?.isActive == true) {
             _mensaje.value = "Ya hay un guardado en curso"
+            borrarDestino(destino) // el selector ya creó un archivo vacío
             return
         }
         val sugerido = nombreConSufijo(origen.nombre, FormatoDocumento.TXT, "_reparado")
@@ -413,7 +417,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         try {
             val entrada = resolver.openInputStream(origen) ?: throw IOException("sin entrada")
             val salida = try {
-                resolver.openOutputStream(destino, "w") ?: throw IOException("sin salida")
+                abrirSalidaSegura(resolver, origen, destino) ?: throw IOException("sin salida")
             } catch (e: Throwable) {
                 entrada.close()
                 throw e
@@ -429,6 +433,8 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
                     n
                 }
             }
+        } catch (e: DestinoEsOrigenException) {
+            return "No se puede sobrescribir el archivo original" // nunca se borra: es el original
         } catch (e: Throwable) {
             borrarDestinoSaf(resolver, destino)
             if (e is CancellationException) throw e
@@ -446,6 +452,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         val actual = _estado.value as? EstadoDocumento.Listo
         if (actual == null) {
             _mensaje.value = "No hay documento para guardar"
+            borrarDestino(destino)
             return
         }
         // K-44 A8: protección del archivo original; va ANTES de abrir cualquier salida.
@@ -455,13 +462,14 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         }
         if (trabajoGuardado?.isActive == true) {
             _mensaje.value = "Ya hay un guardado en curso"
+            borrarDestino(destino)
             return
         }
         val documento = actual.documento
         val sugerido = nombreSalida(actual.nombre, formato)
         trabajoGuardado = viewModelScope.launch {
             val texto = try {
-                withContext(Dispatchers.IO) { escribir(documento, destino, formato, sugerido) }
+                withContext(Dispatchers.IO) { escribir(documento, actual.uri, destino, formato, sugerido) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -474,9 +482,17 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     /** Fallo después de abrir el destino: se intenta borrar el archivo a medias y se muestra [mensaje]. */
     private class FalloGuardado(val mensaje: String) : Exception(mensaje)
 
-    private fun escribir(documento: Documento, destino: Uri, formato: FormatoDocumento, sugerido: String): String {
+    private fun escribir(documento: Documento, origen: Uri, destino: Uri, formato: FormatoDocumento, sugerido: String): String {
         val resolver = getApplication<Application>().contentResolver
-        val salida = resolver.openOutputStream(destino, "w") ?: return "No se pudo guardar el archivo"
+        val salida = try {
+            abrirSalidaSegura(resolver, origen, destino)
+        } catch (e: DestinoEsOrigenException) {
+            return "No se puede sobrescribir el archivo original" // nunca se borra: es el original
+        }
+        if (salida == null) {
+            borrarDestino(destino)
+            return "No se pudo guardar el archivo"
+        }
         var conAvisos = documento.avisos.isNotEmpty()
         try {
             salida.use { out ->

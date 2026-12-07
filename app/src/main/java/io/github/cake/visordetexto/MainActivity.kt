@@ -364,7 +364,10 @@ private fun VisorApp(
         }
     }
     LaunchedEffect(avisoNarrador) {
-        avisoNarrador?.let { snackbar.showSnackbar(it) }
+        avisoNarrador?.let {
+            snackbar.showSnackbar(it)
+            narradorVm.avisoMostrado()
+        }
     }
     val rutaVista = when {
         estadoDoc is EstadoDocumento.Pdf -> RutaVista.PDF
@@ -992,6 +995,7 @@ private fun MenuMasHerramientas(entradas: List<EntradaHerramienta>, alElegir: (E
     }
 }
 
+/** Lupa (Buscar en el archivo). */
 private fun dibujarLupa(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
     escena.drawCircle(color = color, radius = 5.8f * u, center = Offset(10.5f * u, 10.5f * u), style = trazo)
     escena.drawLine(color, Offset(14.8f * u, 14.8f * u), Offset(20f * u, 20f * u), strokeWidth = trazo.width, cap = StrokeCap.Round)

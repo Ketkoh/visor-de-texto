@@ -34,6 +34,11 @@ class NarradorViewModel(application: Application) : AndroidViewModel(application
     /** Aviso no fatal del narrador (por ejemplo, idioma por defecto del motor). */
     val aviso: StateFlow<String?> = _aviso.asStateFlow()
 
+    /** Llamar al mostrar el aviso, para que no se repita (por ejemplo al rotar). */
+    fun avisoMostrado() {
+        _aviso.value = null
+    }
+
     private var narrador: Narrador? = null
     private var trabajo: Job? = null
     private val _velocidadActual = MutableStateFlow(1.0f)
