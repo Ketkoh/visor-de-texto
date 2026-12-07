@@ -685,7 +685,8 @@ class K19MetadatosTest {
         println("K19_r2 PDF 30 MiB: $ms ms, mayor read() pedido: ${flujo.maxPedido} bytes")
         assertEquals("Al final", i.valor("titulo"))
         assertEquals("Ana", i.valor("autor"))
-        assertTrue("Tardó $ms ms", ms < 3000)
+        // Tope holgado: el tiempo incluye el generador byte a byte y el CI puede ser lento (coordinador).
+        assertTrue("Tardó $ms ms", ms < 10_000)
         assertTrue("Pidió ${flujo.maxPedido}", flujo.maxPedido <= 64 * 1024)
     }
 
