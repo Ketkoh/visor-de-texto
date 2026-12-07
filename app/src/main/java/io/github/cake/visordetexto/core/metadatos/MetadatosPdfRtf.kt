@@ -89,12 +89,98 @@ internal object MetaPdf {
     )
     private val NOMBRES = CLAVES.map { it.nombre }.toSet()
 
+    private const val GUARDA = 1 shl 20
+    private const val BLOQUE = 64 * 1024
+    private const val ATRAS = 64
+    private const val MAX_OBJETOS = 20_000
+
+    private val P_INFO = MetaBytes.ascii("/Info")
+    private val P_META = MetaBytes.ascii("/Metadata")
+    private val P_OBJSTM = MetaBytes.ascii("/ObjStm")
+    private val P_OBJ = MetaBytes.ascii("obj")
+    private val P_CAB = MetaBytes.ascii("%PDF-")
+
+    /** Primera aparición de [p] con inicio en [desde, hasta), o -1. */
+    private fun buscar(d: ByteArray, n: Int, p: ByteArray, desde: Int, hasta: Int): Int {
+        if (desde >= hasta) return -1
+        val i = MetaBytes.indice(d, n, p, desde)
+        return if (i in 0 until hasta) i else -1
+    }
+
+    /**
+     * Lee en bloques de 64 KiB con una ventana de solapamiento de 1 MiB, de modo que nunca hay más
+     * de ~1,2 MiB del PDF en memoria. Recuerda la última referencia o diccionario /Info y los
+     * diccionarios de objeto con claves de interés (hasta 20 000), y al final resuelve la referencia.
+     */
     fun leer(entrada: InputStream, limites: Limites): InformeMetadatos? {
-        val tope = limites.maxBytesEntrada.coerceIn(1L, Int.MAX_VALUE - 64L).toInt()
-        val (d, n) = MetaBytes.leerHasta(entrada, tope)
-        val cab = MetaBytes.indice(d, minOf(n, 1024), MetaBytes.ascii("%PDF-"))
-        if (cab < 0) return null
-        val valores = localizarInfo(d, n)
+        val tope = limites.maxBytesEntrada.coerceAtLeast(1L)
+        val buf = ByteArray(GUARDA + BLOQUE + ATRAS + 16)
+        var len = 0
+        var desde = 0
+        var total = 0L
+        var cabeceraRevisada = false
+        var xmp = false
+        var objstm = false
+        var ultimaRef: String? = null
+        var ultimoInline: Map<String, ByteArray>? = null
+        val objetos = HashMap<String, Map<String, ByteArray>>()
+        while (true) {
+            val max = minOf(BLOQUE.toLong(), (buf.size - len).toLong(), tope - total).toInt()
+            val n = if (max <= 0) -1 else entrada.read(buf, len, max)
+            if (n > 0) {
+                len += n
+                total += n
+            }
+            val eof = n <= 0
+            if (!cabeceraRevisada && (len >= 1024 || eof)) {
+                if (MetaBytes.indice(buf, minOf(len, 1024), P_CAB) < 0 || len == 0) return null
+                cabeceraRevisada = true
+            }
+            val limite = if (eof) len else len - GUARDA
+            if (limite > desde) {
+                if (!xmp) xmp = buscar(buf, len, P_META, desde, limite) >= 0
+                if (!objstm) objstm = buscar(buf, len, P_OBJSTM, desde, limite) >= 0
+                var p = buscar(buf, len, P_INFO, desde, limite)
+                while (p >= 0) {
+                    var i = p + P_INFO.size
+                    while (i < len && MetaBytes.esEspacio(buf[i].toInt() and 0xFF)) i++
+                    if (i + 1 < len && buf[i] == '<'.code.toByte() && buf[i + 1] == '<'.code.toByte()) {
+                        ultimoInline = parsearDiccionario(buf, len, i)
+                        ultimaRef = null
+                    } else if (i > p + P_INFO.size) {
+                        val ref = leerReferencia(buf, len, i)
+                        if (ref != null) {
+                            ultimaRef = ref
+                            ultimoInline = null
+                        }
+                    }
+                    p = buscar(buf, len, P_INFO, p + 1, limite)
+                }
+                p = buscar(buf, len, P_OBJ, desde, limite)
+                while (p >= 0) {
+                    val clave = claveObjeto(buf, p)
+                    if (clave != null && objetos.size < MAX_OBJETOS) {
+                        var i = p + P_OBJ.size
+                        while (i < len && MetaBytes.esEspacio(buf[i].toInt() and 0xFF)) i++
+                        if (i + 1 < len && buf[i] == '<'.code.toByte() && buf[i + 1] == '<'.code.toByte()) {
+                            val m = parsearDiccionario(buf, len, i)
+                            if (m.isNotEmpty()) objetos[clave] = m
+                        }
+                    }
+                    p = buscar(buf, len, P_OBJ, p + 1, limite)
+                }
+            }
+            if (eof) break
+            if (limite > desde) {
+                val keep = maxOf(0, limite - ATRAS)
+                if (keep > 0) {
+                    buf.copyInto(buf, 0, keep, len)
+                    len -= keep
+                }
+                desde = limite - keep
+            }
+        }
+        val valores = ultimoInline ?: ultimaRef?.let { objetos[it] }
         val campos = ArrayList<CampoMetadato>()
         if (valores != null) {
             for (c in CLAVES) {
@@ -105,44 +191,35 @@ internal object MetaPdf {
             }
         }
         val obs = ArrayList<String>()
-        if (MetaBytes.indice(d, n, MetaBytes.ascii("/Metadata")) >= 0) {
-            obs.add("El PDF tiene metadatos XMP que no se muestran")
-        }
-        if (valores == null || MetaBytes.indice(d, n, MetaBytes.ascii("/ObjStm")) >= 0) {
+        if (xmp) obs.add("El PDF tiene metadatos XMP que no se muestran")
+        if (valores == null || objstm) {
             obs.add("Parte del PDF está comprimida; puede haber metadatos que no se muestran")
         }
         return InformeMetadatos(campos, obs, false)
     }
 
-    /** Diccionario /Info (clave a bytes de la cadena) tomando la última referencia, o `null` si no se encuentra. */
-    private fun localizarInfo(d: ByteArray, n: Int): Map<String, ByteArray>? {
-        val patron = MetaBytes.ascii("/Info")
-        var hasta = n
-        var intentos = 0
-        while (intentos++ < 256) {
-            val p = MetaBytes.ultimoIndice(d, hasta, patron)
-            if (p < 0) return null
-            val inicioValor = p + patron.size
-            var i = inicioValor
-            while (i < n && MetaBytes.esEspacio(d[i].toInt() and 0xFF)) i++
-            if (i + 1 < n && d[i] == '<'.code.toByte() && d[i + 1] == '<'.code.toByte()) {
-                return parsearDiccionario(d, n, i)
-            }
-            if (i == inicioValor) {
-                hasta = p // "/InfoXxx": otro nombre.
-                continue
-            }
-            val ref = leerReferencia(d, n, i)
-            if (ref == null) {
-                hasta = p
-                continue
-            }
-            return resolverObjeto(d, n, ref)
+    /** Clave "N G" del objeto cuya palabra "obj" empieza en [pos], mirando hacia atrás; `null` si no es una definición. */
+    private fun claveObjeto(d: ByteArray, pos: Int): String? {
+        var i = pos - 1
+        fun salta(): Int {
+            val f = i
+            while (i >= 0 && MetaBytes.esEspacio(d[i].toInt() and 0xFF)) i--
+            return f - i
         }
-        return null
+        fun digitosAtras(): String? {
+            val f = i
+            while (i >= 0 && MetaBytes.esDigito(d[i].toInt() and 0xFF)) i--
+            val c = f - i
+            return if (c in 1..10) String(d, i + 1, c, Charsets.ISO_8859_1) else null
+        }
+        if (salta() == 0) return null
+        val gen = digitosAtras() ?: return null
+        if (salta() == 0) return null
+        val num = digitosAtras() ?: return null
+        return "$num $gen"
     }
 
-    /** Lee "N G R" en [desde] y devuelve "N G obj", o `null` si no es una referencia. */
+    /** Lee "N G R" en [desde] y devuelve "N G", o `null` si no es una referencia. */
     private fun leerReferencia(d: ByteArray, n: Int, desde: Int): String? {
         var i = desde
         val a = i
@@ -159,25 +236,8 @@ internal object MetaPdf {
         val c0 = i
         while (i < n && MetaBytes.esEspacio(d[i].toInt() and 0xFF)) i++
         if (i == c0 || i >= n || d[i] != 'R'.code.toByte()) return null
-        return "$num $gen obj"
+        return "$num $gen"
     }
-
-    private fun resolverObjeto(d: ByteArray, n: Int, clave: String): Map<String, ByteArray>? {
-        val patron = MetaBytes.ascii(clave)
-        var hasta = n
-        while (true) {
-            val p = MetaBytes.ultimoIndice(d, hasta, patron)
-            if (p < 0) return null
-            if (p == 0 || !MetaBytes.esDigito(d[p - 1].toInt() and 0xFF)) {
-                var i = p + patron.size
-                while (i < n && MetaBytes.esEspacio(d[i].toInt() and 0xFF)) i++
-                if (i + 1 < n && d[i] == '<'.code.toByte() && d[i + 1] == '<'.code.toByte()) return parsearDiccionario(d, n, i)
-                return null
-            }
-            hasta = p + patron.size - 1
-        }
-    }
-
     private fun esDelimitador(c: Int) =
         MetaBytes.esEspacio(c) || c == '('.code || c == ')'.code || c == '<'.code || c == '>'.code ||
             c == '['.code || c == ']'.code || c == '{'.code || c == '}'.code || c == '/'.code || c == '%'.code

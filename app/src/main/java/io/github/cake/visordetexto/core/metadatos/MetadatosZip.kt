@@ -38,7 +38,8 @@ private const val XML_CUSTOM_VACIO =
         "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/custom-properties\" " +
         "xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"/>"
 
-private val ORDEN_PARTES = listOf("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml", "meta.xml")
+private val ORDEN_PARTES =
+    listOf("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml", "xl/workbook.xml", "meta.xml")
 
 /** Recorta [valor] a 500 caracteres sin partir un par sustituto; devuelve el texto sin espacios en los bordes. */
 internal fun recortarValor(valor: String): String {
@@ -137,7 +138,14 @@ internal fun formatearFechaPdf(texto: String): String {
 }
 
 /** Busca un patrón en un flujo por bloques, sin guardar el flujo (algoritmo KMP, tiempo lineal). */
-internal class BuscadorKmp(patron: String) {
+/** Algo que recibe un flujo por bloques. */
+internal interface AlimentaBloques {
+    /** Procesa los primeros [n] bytes de [b]. */
+    fun alimentar(b: ByteArray, n: Int)
+}
+
+/** Busca un patrón en un flujo por bloques (KMP). */
+internal class BuscadorKmp(patron: String) : AlimentaBloques {
     private val p = patron.toByteArray(Charsets.ISO_8859_1)
     private val fallo = IntArray(p.size)
     private var k = 0
@@ -155,8 +163,12 @@ internal class BuscadorKmp(patron: String) {
         }
     }
 
-    /** Procesa los primeros [n] bytes de [b]. */
-    fun alimentar(b: ByteArray, n: Int) {
+    /** Olvida una coincidencia parcial (al empezar otra entrada); conserva `encontrado`. */
+    fun reiniciar() {
+        k = 0
+    }
+
+    override fun alimentar(b: ByteArray, n: Int) {
         if (encontrado) return
         for (i in 0 until n) {
             while (k > 0 && b[i] != p[k]) k = fallo[k - 1]
@@ -177,10 +189,21 @@ internal class PistasZip {
     private var comentariosPorNombre = false
     private var imagenes = 0
     private var miniatura = false
+    private var customXml = false
+    private var impresora = false
     private val buscaCambios = BuscadorKmp("w:author=")
     private val buscaAnotaciones = BuscadorKmp("office:annotation")
-    private var usaCambios = false
+    private val buscaOdfCambios = BuscadorKmp("text:tracked-changes")
     private var usaAnotaciones = false
+
+    private class Doble(val a: BuscadorKmp, val b: BuscadorKmp) : AlimentaBloques {
+        override fun alimentar(b: ByteArray, n: Int) {
+            a.alimentar(b, n)
+            this.b.alimentar(b, n)
+        }
+    }
+
+    private val buscaContentOdf = Doble(buscaAnotaciones, buscaOdfCambios)
 
     /** Registra el nombre de una entrada. */
     fun nombre(n: String) {
@@ -196,12 +219,22 @@ internal class PistasZip {
             imagenes++
         }
         if (n.startsWith("docProps/thumbnail") || n.startsWith("Thumbnails/")) miniatura = true
+        if (n.startsWith("customXml/")) customXml = true
+        if (n == "settings.xml") impresora = true
     }
 
     /** Buscador a alimentar con el contenido de la entrada [n], o `null` si no hay que mirarla por dentro. */
-    fun buscador(n: String): BuscadorKmp? = when (n) {
-        "word/document.xml" -> buscaCambios.also { usaCambios = true }
-        "content.xml" -> buscaAnotaciones.also { usaAnotaciones = true }
+    fun buscador(n: String): AlimentaBloques? = when {
+        n == "content.xml" -> {
+            usaAnotaciones = true
+            buscaAnotaciones.reiniciar()
+            buscaOdfCambios.reiniciar()
+            buscaContentOdf
+        }
+        n.startsWith("word/") && n.endsWith(".xml") && n.indexOf('/', 5) < 0 && !n.startsWith("word/comments") -> {
+            buscaCambios.reiniciar()
+            buscaCambios
+        }
         else -> null
     }
 
@@ -211,17 +244,20 @@ internal class PistasZip {
         if (comentariosPorNombre || (usaAnotaciones && buscaAnotaciones.encontrado)) {
             o.add("Hay comentarios con nombres de autor que no se quitan")
         }
-        if (usaCambios && buscaCambios.encontrado) o.add("Hay cambios registrados con nombres de autor que no se quitan")
+        if (buscaCambios.encontrado || buscaOdfCambios.encontrado) {
+            o.add("Hay cambios registrados con nombres de autor que no se quitan")
+        }
+        if (customXml) o.add("Contiene datos XML personalizados que no se quitan")
         if (imagenes == 1) {
             o.add("Contiene 1 imagen que puede tener sus propios metadatos (por ejemplo, ubicación GPS); no se revisa")
         } else if (imagenes > 1) {
             o.add("Contiene $imagenes imágenes que pueden tener sus propios metadatos (por ejemplo, ubicación GPS); no se revisan")
         }
         if (miniatura) o.add("Tiene una miniatura de la primera página")
+        if (impresora) o.add("Puede incluir el nombre de la impresora")
         return o
     }
 }
-
 /**
  * Flujo que cuenta los bytes comprimidos consumidos, recuerda la cabecera y la cola de lo leído
  * (para detectar un ZIP truncado u OLE cifrado) y respeta el tamaño máximo de entrada. No cierra el original.
@@ -505,6 +541,40 @@ private object MetaXml {
         return r
     }
 
+    /** Posición [inicio, fin) del valor del atributo `url` de `x15ac:absPath` (como bytes), o `null`. Búsqueda lineal. */
+    fun rangoAbsPath(bytes: ByteArray): IntRange? {
+        val t = String(bytes, Charsets.ISO_8859_1)
+        var desde = 0
+        while (true) {
+            val p = t.indexOf("absPath", desde)
+            if (p < 0) return null
+            desde = p + 1
+            val ini = t.lastIndexOf('<', p)
+            if (ini < 0 || t.indexOf('>', ini) < p) continue
+            val fin = t.indexOf('>', p)
+            if (fin < 0) return null
+            val u = t.indexOf("url=", p)
+            if (u < 0 || u > fin) continue
+            val q = u + 4
+            if (q >= t.length || (t[q] != '"' && t[q] != '\'')) continue
+            val cierre = t.indexOf(t[q], q + 1)
+            if (cierre < 0 || cierre > fin) continue
+            return (q + 1) until cierre
+        }
+    }
+
+    fun workbook(bytes: ByteArray): List<CampoMetadato>? {
+        val r = rangoAbsPath(bytes) ?: return emptyList()
+        val valor = String(bytes, r.first, r.last + 1 - r.first, Charsets.UTF_8)
+        return listOfNotNull(campoNuevo("rutaArchivo", "Ruta del archivo en el equipo", valor, "xl/workbook.xml"))
+    }
+
+    /** Copia de [bytes] con el valor de `absPath url` vacío; el resto queda igual byte a byte. */
+    fun workbookSinRuta(bytes: ByteArray): ByteArray {
+        val r = rangoAbsPath(bytes) ?: return bytes
+        return bytes.copyOfRange(0, r.first) + bytes.copyOfRange(r.last + 1, bytes.size)
+    }
+
     /** Valor de `office:version` del original (solo dígitos y puntos), o "1.2". */
     fun versionOdf(bytes: ByteArray): String {
         val t = String(bytes, 0, minOf(bytes.size, 8192), Charsets.ISO_8859_1)
@@ -538,6 +608,7 @@ internal object MetaZip {
                 "docProps/core.xml" -> MetaXml::core
                 "docProps/app.xml" -> MetaXml::app
                 "docProps/custom.xml" -> MetaXml::custom
+                "xl/workbook.xml" -> MetaXml::workbook
                 else -> null
             }
         }
@@ -626,11 +697,15 @@ internal object MetaZip {
                 !odf && nombre == "docProps/core.xml" -> { _ -> XML_CORE_VACIO.toByteArray(Charsets.UTF_8) }
                 !odf && nombre == "docProps/app.xml" -> { _ -> XML_APP_VACIO.toByteArray(Charsets.UTF_8) }
                 !odf && nombre == "docProps/custom.xml" -> { _ -> XML_CUSTOM_VACIO.toByteArray(Charsets.UTF_8) }
+                !odf && nombre == "xl/workbook.xml" -> MetaXml::workbookSinRuta
                 odf && nombre == "meta.xml" -> MetaXml::odfVacio
                 else -> null
             }
             if (reemplazo != null) {
-                val original = rec.leerAcotado(MAX_PARTE)
+                val original = rec.leerAcotado(MAX_PARTE + 1)
+                if (original.size > MAX_PARTE && nombre == "xl/workbook.xml") {
+                    return ResultadoLimpieza.Error(CodigoError.LIMITE_EXCEDIDO, "xl/workbook.xml es demasiado grande para limpiarlo")
+                }
                 quitados += analizadorDe(odf, nombre)?.invoke(original)?.size ?: 0
                 zout.putNextEntry(entradaNueva(nombre))
                 zout.write(reemplazo(original))
@@ -666,6 +741,8 @@ internal object MetaZip {
         is ZipException ->
             if (e.message?.contains("ncrypt", ignoreCase = true) == true) {
                 ResultadoLimpieza.Error(CodigoError.CIFRADO, "El documento está cifrado o protegido con contraseña")
+            } else if (e.message?.contains("duplicate", ignoreCase = true) == true) {
+                ResultadoLimpieza.Error(CodigoError.DANADO, "El archivo tiene entradas repetidas; no se puede crear una copia segura")
             } else {
                 ResultadoLimpieza.Error(CodigoError.DANADO, "Archivo ZIP dañado")
             }

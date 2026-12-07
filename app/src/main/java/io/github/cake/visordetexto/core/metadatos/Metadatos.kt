@@ -40,6 +40,9 @@ data class InformeMetadatos(
  *
  * La lectura es una reducción de riesgo, no una garantía: no se descomprime nada de un PDF, y
  * las imágenes incrustadas, los comentarios y los cambios registrados no se revisan.
+ *
+ * En un PDF gana la última aparición de /Info (actualizaciones incrementales). Un archivo manipulado
+ * podría mostrar datos falsos o distintos de los que ve otro lector.
  */
 object LectorMetadatos {
     /**

@@ -645,4 +645,119 @@ class K19MetadatosTest {
         assertEquals(CodigoError.NO_SOPORTADO, (r2 as ResultadoLimpieza.Error).codigo)
         assertEquals(0, salida.size())
     }
-}
+
+    // ---------- Ronda 2 ----------
+
+    private class PdfGenerado(private val total: Long, private val cabecera: ByteArray, private val cola: ByteArray) : InputStream() {
+        private var pos = 0L
+        var maxPedido = 0
+            private set
+
+        override fun read(): Int {
+            val u = ByteArray(1)
+            return if (read(u, 0, 1) < 0) -1 else u[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len > maxPedido) maxPedido = len
+            if (pos >= total) return -1
+            val n = minOf(len.toLong(), total - pos).toInt()
+            for (k in 0 until n) {
+                val idx = pos + k
+                b[off + k] = when {
+                    idx < cabecera.size -> cabecera[idx.toInt()]
+                    idx >= total - cola.size -> cola[(idx - (total - cola.size)).toInt()]
+                    else -> ' '.code.toByte()
+                }
+            }
+            pos += n
+            return n
+        }
+    }
+
+    @Test
+    fun K19_r2_pdfEnFlujoConInfoAlFinal() {
+        val cola = s("5 0 obj\n<< /Title (Al final) /Author (Ana) >>\nendobj\ntrailer\n<< /Info 5 0 R >>\n%%EOF\n")
+        val flujo = PdfGenerado(30L * 1024 * 1024, s("%PDF-1.7\n"), cola)
+        val t0 = System.nanoTime()
+        val i = LectorMetadatos.leer(FormatoDocumento.PDF, flujo)!!
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        println("K19_r2 PDF 30 MiB: $ms ms, mayor read() pedido: ${flujo.maxPedido} bytes")
+        assertEquals("Al final", i.valor("titulo"))
+        assertEquals("Ana", i.valor("autor"))
+        assertTrue("Tardó $ms ms", ms < 3000)
+        assertTrue("Pidió ${flujo.maxPedido}", flujo.maxPedido <= 64 * 1024)
+    }
+
+    @Test
+    fun K19_r2_pdfInfoPartidoEnLimiteDeBloque() {
+        // Varias posiciones del /Info alrededor de los límites de bloque y de ventana.
+        for (relleno in listOf(65_530, 131_000, 1_048_000, 1_048_700, 1_200_000)) {
+            val cola = s("5 0 obj\n<< /Title (Parte) >>\nendobj\ntrailer\n<< /Info 5 0 R >>\n")
+            val d = s("%PDF-1.4\n") + ByteArray(relleno) { ' '.code.toByte() } + cola
+            assertEquals("relleno=$relleno", "Parte", leer(FormatoDocumento.PDF, d)!!.valor("titulo"))
+        }
+    }
+
+    private val workbookXml = "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" " +
+        "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">" +
+        "<mc:AlternateContent><mc:Choice Requires=\"x15\"><x15ac:absPath url=\"C:\\Users\\Juan\\Documents\" " +
+        "xmlns:x15ac=\"http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac\"/></mc:Choice></mc:AlternateContent>" +
+        "<sheets/></workbook>"
+
+    @Test
+    fun K19_r2_xlsx_absPath_seLeeYLaCopiaQuedaConUrlVacia() {
+        val b = zip(entradasOoxml("xl", listOf("xl/workbook.xml" to s(workbookXml))))
+        val i = leer(FormatoDocumento.XLSX, b)!!
+        val c = i.campos.single { it.clave == "rutaArchivo" }
+        assertEquals("Ruta del archivo en el equipo", c.etiqueta)
+        assertEquals("C:\\Users\\Juan\\Documents", c.valor)
+        assertEquals("xl/workbook.xml", c.origen)
+        val (r, salida) = limpiar(FormatoDocumento.XLSX, b)
+        val exito = r as ResultadoLimpieza.Exito
+        assertEquals(i.campos.size, exito.camposQuitados)
+        val wb = String(leerZip(salida).first { it.first == "xl/workbook.xml" }.second, Charsets.UTF_8)
+        assertEquals(workbookXml.replace("C:\\Users\\Juan\\Documents", ""), wb)
+        assertTrue(wb.contains("absPath url=\"\""))
+        assertTrue(leer(FormatoDocumento.XLSX, salida)!!.campos.isEmpty())
+    }
+
+    @Test
+    fun K19_r2_observaciones_customXmlImpresoraYCambiosOdfYWord() {
+        val d1 = leer(FormatoDocumento.DOCX, docx(listOf("customXml/item1.xml" to s("<a/>"))))!!
+        assertEquals(listOf("Contiene datos XML personalizados que no se quitan"), d1.observaciones)
+        val cambios = "<w:hdr xmlns:w=\"x\"><w:del w:id=\"1\" w:author=\"Pedro\"/></w:hdr>"
+        val d2 = leer(FormatoDocumento.DOCX, docx(listOf("word/header1.xml" to s(cambios))))!!
+        assertEquals(listOf("Hay cambios registrados con nombres de autor que no se quitan"), d2.observaciones)
+        // Los autores de comments.xml se informan como comentarios, no como cambios.
+        val d3 = leer(FormatoDocumento.DOCX, docx(listOf("word/comments.xml" to s("<w:comment w:author=\"X\"/>"))))!!
+        assertEquals(listOf("Hay comentarios con nombres de autor que no se quitan"), d3.observaciones)
+        val contenido = contentOdt.replace("<office:text>", "<office:text><text:tracked-changes/>")
+        val b = zip(
+            listOf("mimetype" to s(MIME_ODT), "content.xml" to s(contenido), "meta.xml" to s(metaOdf), "settings.xml" to s("<s/>")),
+            stored = setOf("mimetype"),
+        )
+        assertEquals(
+            listOf(
+                "Hay cambios registrados con nombres de autor que no se quitan",
+                "Puede incluir el nombre de la impresora",
+            ),
+            leer(FormatoDocumento.ODT, b)!!.observaciones,
+        )
+    }
+
+    @Test
+    fun K19_r2_entradasRepetidas_detalleEspecifico() {
+        val b = zip(listOf("docProps/core.xml" to s(coreXml), "a.txt" to s("1"), "b.txt" to s("2")))
+        val ant = s("b.txt")
+        val nuevo = s("a.txt")
+        var k = 0
+        while (k <= b.size - ant.size) {
+            if (ant.indices.all { b[k + it] == ant[it] }) nuevo.copyInto(b, k)
+            k++
+        }
+        val (r, _) = limpiar(FormatoDocumento.DOCX, b)
+        val e = r as ResultadoLimpieza.Error
+        assertEquals(CodigoError.DANADO, e.codigo)
+        assertEquals("El archivo tiene entradas repetidas; no se puede crear una copia segura", e.detalle)
+    }}
