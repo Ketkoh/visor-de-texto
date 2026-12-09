@@ -74,7 +74,35 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 - Ola 0 OK (N0, Camilo, 07-12): búsqueda en grande_utf8.txt ("L00"), la primera coincidencia y "siguiente" avanzan de una en una. **RF-07 con evidencia.**
 - **Núcleo: 7 de 7 con evidencia.**
 
-### Ola 3: ramas listas (verificadas por el coordinador; falta el PR de Camilo)
+### Ola 3: fusionada en main (`f921709`, PR #38 a #41, 09-12)
+- El contenido de main es idéntico al verificado (`git diff d058d8c f921709` vacío): 720 pruebas, 11 saltadas, 0 fallos.
+- Incidente: el PR #41 mostró un conflicto falso en NarradorViewModel.kt. Causa: la rama de interfaz unía las tres de núcleo y, una vez fusionadas en main, Git veía 3 bases de unión (GitHub toma una). Se resolvió uniendo main en la rama (`f1d9a84`, contenido sin cambios). **Regla nueva:** las ramas de cada ola se entregan en cadena (cada una sale de la anterior), nunca una rama que une varias en paralelo.
+- Prueba manual OK (N0, Camilo, 09-12):
+  - Menú oculto sin archivo.
+  - TXT con caracteres rotos: el análisis los señala, "Reparar caracteres" crea una copia legible y la tercera línea queda igual. **RF-11 con evidencia.**
+  - DOCX: reparar en la vista y deshacer; metadatos (8 campos) y copia sin metadatos ("No se encontraron metadatos"). OnlyOffice no muestra los metadatos en la copia (probado también con informes propios de Camilo). RTF muestra sus metadatos. **RF-02 con evidencia.**
+  - Narrador en TXT y DOCX (voz en inglés del emulador leyendo español). **RF-01 con evidencia.**
+- Lista de cambios de Camilo para el final: el texto "En este formato los metadatos solo se pueden ver" se entiende mal; propuesta: "En RTF no se puede guardar una copia sin metadatos; solo se pueden ver."
+
+### Ola 4: ramas listas en cadena (verificadas por el coordinador; falta el PR de Camilo)
+Organización: K-24 y K-25 (núcleo) en paralelo; luego K-25 se rebasó sobre K-24 y la interfaz salió de K-25. Cada PR tiene una sola base de unión.
+
+| Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
+|---|---|---|---|
+| K-24 edición mínima (RF-19), núcleo | k-24-edicion @ 36faf1a | 34 | Sonnet: APROBADO con observaciones (fin de línea mixto y bytes ilegibles unificados en silencio, posible bucle con read()=0) → avisos y corrección en ronda 2 |
+| K-25 ortografía (RF-18), núcleo + CorrectorSistema | k-25-ortografia @ 2a40baf (sobre K-24) | 27 (+4 instrumentadas) | Sonnet: CAMBIOS REQUERIDOS (con idioma explícito no activado la sesión es null y decía "no hay corrector"; prueba instrumentada que aprobaba sin corrector) → ronda 2. El coordinador corrigió tildes con mojibake en CorrectorSistema.kt y quitó la exigencia del número de secuencia |
+| K-ola4 interfaz (editor, panel de ortografía) | k-ola4-interfaz @ e7ccf14 + este documento | 24 (+20 instrumentadas) | Opus: CAMBIOS REQUERIDOS (podía borrar un destino sin comprobar identidad en un guardado doble; el visor perdía su estado; 2 s congelado sin aviso) → ronda 2 con `mismoArchivo` (fstat en modo "r"), estado del visor conservado y aviso "Preparando el editor…" |
+
+- Cuenta: 720 + 34 + 27 = 781 en la rama K-25 (corrida limpia del coordinador); + 24 de la interfaz = **805 / 11 saltadas / 0 fallos**. Instrumentadas en el emulador (agentes): KOla4EditorTest 20/20, K25CorrectorInstrumentadoTest 4/4.
+- Orden de fusión: K-24 → K-25 → k-ola4-interfaz.
+- Muestras en `app\build\ola4`: muestra_editar.txt (UTF-8, CRLF, palabras mal escritas), muestra_mixto.txt (Windows-1252 con saltos mezclados), muestra_nota.md y muestra_grande.txt (1,1 MB, debe rechazarse).
+- Límites conocidos:
+  - El Gboard del emulador da por buenas todas las palabras (sin diccionarios): **la detección real de errores (RF-18) solo se puede comprobar en un teléfono** (Redmi de Kevin).
+  - Un TXT de 1 MiB tarda unos 2 s en cargarse en el editor (con aviso).
+  - La copia siempre se guarda en UTF-8; un UTF-8 con un byte inválido se detecta como Windows-1252 (límite del detector K-05).
+  - Si el proveedor no admite descriptores, `mismoArchivo` devuelve null y el destino descartado no se borra (queda un archivo vacío).
+
+### Ola 3: detalle de ramas (histórico)
 Organización: fase A con tres tarjetas de núcleo en paralelo, sin tocar la interfaz; fase B con un solo agente que conecta todo (es el único que toca MainActivity y los ViewModels).
 
 | Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
