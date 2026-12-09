@@ -17,9 +17,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * ViewModel del narrador con la voz del sistema (K-23, fase A: aún no está conectado a la interfaz).
+ * ViewModel del narrador con la voz del sistema (K-23).
  *
- * El [Narrador] se crea en la primera narración. La fragmentación corre en [Dispatchers.Default] y
+ * El [Narrador] se crea en la primera narración. La fragmentación corre en [Dispatchers.IO] (el TXT se lee del archivo mientras se fragmenta) y
  * el motor de voz se libera en [onCleared].
  */
 class NarradorViewModel(application: Application) : AndroidViewModel(application) {
@@ -33,6 +33,11 @@ class NarradorViewModel(application: Application) : AndroidViewModel(application
 
     /** Aviso no fatal del narrador (por ejemplo, idioma por defecto del motor). */
     val aviso: StateFlow<String?> = _aviso.asStateFlow()
+
+    /** Llamar al mostrar el aviso, para que no se repita (por ejemplo al rotar). */
+    fun avisoMostrado() {
+        _aviso.value = null
+    }
 
     private var narrador: Narrador? = null
     private var trabajo: Job? = null
@@ -62,7 +67,7 @@ class NarradorViewModel(application: Application) : AndroidViewModel(application
     private fun fragmentarYNarrar(desde: Int, fragmentar: () -> List<FragmentoNarracion>) {
         trabajo?.cancel()
         trabajo = viewModelScope.launch {
-            val fragmentos = withContext(Dispatchers.Default) { fragmentar() }
+            val fragmentos = withContext(Dispatchers.IO) { fragmentar() }
             if (fragmentos.isNotEmpty()) obtenerNarrador().narrar(fragmentos, desde)
         }
     }

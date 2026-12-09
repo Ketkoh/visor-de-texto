@@ -122,6 +122,8 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         val fuente: FuenteDescriptor,
         val indice: IndiceLineas,
         val cache: CacheLineas,
+        /** K-23: el mismo lector que usa [cache]; sirve para narrar sin pasar por la caché. */
+        val lector: LectorDeLineas,
     )
 
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -210,6 +212,39 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * K-23: líneas de la sesión vigente desde [numero] (desde 1), como secuencia perezosa: lee tramos de
+     * 256 líneas con el lector de la sesión, sin cargar el archivo entero. Bloquea al consumirse (usar
+     * fuera del hilo principal). Termina al llegar al final, si la sesión cambia o falla la lectura. Si el
+     * índice aún no llegó a la línea pedida espera un poco (hasta unos 5 s sin avance).
+     */
+    fun lineasDesde(numero: Long): Sequence<Pair<Long, String>> {
+        val actual = sesion ?: return emptySequence()
+        return sequence {
+            var siguiente = numero.coerceAtLeast(1L)
+            var esperas = 0
+            while (sesion?.id == actual.id) {
+                val tramo = try {
+                    actual.lector.leerLineas(siguiente, 256)
+                } catch (e: Exception) {
+                    break // descriptor cerrado por un reemplazo, o error de lectura
+                }
+                if (tramo.isEmpty()) {
+                    if (actual.indice.completo || esperas++ >= 100) break
+                    try {
+                        Thread.sleep(50)
+                    } catch (e: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
+                esperas = 0
+                for (linea in tramo) yield(linea.numero to linea.texto)
+                siguiente = tramo.last().numero + 1L
+            }
+        }
+    }
+
+    /**
      * Línea [numero] de la sesión [idSesion] solo si ya está en la caché; nunca lee del archivo.
      * Sirve para componer una fila con su texto real desde el primer cuadro (misma altura que
      * tendrá después), sin pasar por una fila vacía de una sola línea.
@@ -293,7 +328,8 @@ class VisorViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val indice = IndiceLineas(fuente)
-        val nueva = Sesion(id, fuente, indice, CacheLineas(LectorDeLineas(fuente, indice)))
+        val lector = LectorDeLineas(fuente, indice)
+        val nueva = Sesion(id, fuente, indice, CacheLineas(lector), lector)
         val publicada = synchronized(cerrojo) {
             if (generacion == id) {
                 sesion = nueva

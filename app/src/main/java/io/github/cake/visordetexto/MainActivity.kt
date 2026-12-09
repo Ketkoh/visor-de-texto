@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -74,6 +77,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -93,6 +97,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
+import io.github.cake.visordetexto.android.CrearDocumentoConMime
 import io.github.cake.visordetexto.android.PreferenciaTema
 import io.github.cake.visordetexto.core.AjustesLectura
 import io.github.cake.visordetexto.core.Codificacion
@@ -111,6 +116,13 @@ import io.github.cake.visordetexto.core.documento.nombreSalida
 import io.github.cake.visordetexto.core.documento.opcionesConversion
 import io.github.cake.visordetexto.ui.BarraBusqueda
 import io.github.cake.visordetexto.ui.ContenidoDocumento
+import io.github.cake.visordetexto.ui.ControlesNarrador
+import io.github.cake.visordetexto.ui.EntradaHerramienta
+import io.github.cake.visordetexto.ui.PanelMetadatos
+import io.github.cake.visordetexto.ui.RutaVista
+import io.github.cake.visordetexto.ui.entradasHerramientas
+import io.github.cake.visordetexto.ui.mimeDe
+import io.github.cake.visordetexto.ui.nombreConSufijo
 import io.github.cake.visordetexto.ui.DialogoAvisoPdf
 import io.github.cake.visordetexto.ui.LogoGafas
 import io.github.cake.visordetexto.ui.BotonAnalisis
@@ -161,12 +173,17 @@ class MainActivity : ComponentActivity() {
     private lateinit var preferenciaTema: PreferenciaTema
     private lateinit var documentoVm: DocumentoViewModel
     private lateinit var pdfVm: VisorPdfViewModel
+    private lateinit var narradorVm: NarradorViewModel
+    private lateinit var metadatosVm: MetadatosViewModel
 
     /**
      * K-44: punto único de apertura (selector e intents). El enrutador decide si el archivo va al
      * visor de texto de siempre, al visor de PDF o a la vista de bloques.
      */
     private fun abrirDocumento(uri: Uri?) {
+        // Abrir otro archivo detiene la narración y cierra el panel de metadatos del anterior.
+        narradorVm.detener()
+        metadatosVm.cerrar()
         documentoVm.abrir(
             uri,
             alTexto = visor::abrirArchivo,
@@ -181,6 +198,8 @@ class MainActivity : ComponentActivity() {
         visor = ViewModelProvider(this)[VisorViewModel::class.java]
         documentoVm = ViewModelProvider(this)[DocumentoViewModel::class.java]
         pdfVm = ViewModelProvider(this)[VisorPdfViewModel::class.java]
+        narradorVm = ViewModelProvider(this)[NarradorViewModel::class.java]
+        metadatosVm = ViewModelProvider(this)[MetadatosViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
         // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
@@ -220,6 +239,8 @@ class MainActivity : ComponentActivity() {
                         ajustesVm = ajustesVm,
                         documentoVm = documentoVm,
                         pdfVm = pdfVm,
+                        narradorVm = narradorVm,
+                        metadatosVm = metadatosVm,
                         onAbrirUri = ::abrirDocumento,
                         modoTema = modoTema,
                         onModoTemaCambio = { nuevo ->
@@ -271,6 +292,8 @@ private fun VisorApp(
     ajustesVm: AjustesViewModel,
     documentoVm: DocumentoViewModel,
     pdfVm: VisorPdfViewModel,
+    narradorVm: NarradorViewModel,
+    metadatosVm: MetadatosViewModel,
     onAbrirUri: (Uri) -> Unit,
     modoTema: ModoTema,
     onModoTemaCambio: (ModoTema) -> Unit,
@@ -317,6 +340,86 @@ private fun VisorApp(
             snackbar.showSnackbar(it)
             documentoVm.mensajeMostrado()
         }
+    }
+
+    // K-ola3: menú "Más herramientas" (narrador K-23, reparar caracteres K-16, metadatos K-19).
+    val archivo by documentoVm.archivo.collectAsState()
+    val hayOriginalReparado by documentoVm.hayOriginalReparado.collectAsState()
+    val estadoNarrador by narradorVm.estado.collectAsState()
+    val velocidadNarrador by narradorVm.velocidadActual.collectAsState()
+    val avisoNarrador by narradorVm.aviso.collectAsState()
+    val estadoMetadatos by metadatosVm.estado.collectAsState()
+    val mensajeMetadatos by metadatosVm.mensaje.collectAsState()
+    val estadoLista = rememberLazyListState()
+    val guardarReparado = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) documentoVm.repararTxt(uri)
+    }
+    val guardarCopiaSinMetadatos = rememberLauncherForActivityResult(CrearDocumentoConMime()) { uri ->
+        if (uri != null) metadatosVm.guardarCopia(uri)
+    }
+    LaunchedEffect(mensajeMetadatos) {
+        mensajeMetadatos?.let {
+            snackbar.showSnackbar(it)
+            metadatosVm.mensajeMostrado()
+        }
+    }
+    LaunchedEffect(avisoNarrador) {
+        avisoNarrador?.let {
+            snackbar.showSnackbar(it)
+            narradorVm.avisoMostrado()
+        }
+    }
+    val rutaVista = when {
+        estadoDoc is EstadoDocumento.Pdf -> RutaVista.PDF
+        estadoDoc is EstadoDocumento.Listo -> RutaVista.BLOQUES
+        // Sin lista de líneas (cargando, error, vacío) no hay nada que leer en voz alta ni reparar.
+        estadoDoc is EstadoDocumento.Texto && estado.mostrandoLineas -> RutaVista.TEXTO
+        else -> RutaVista.OTRA
+    }
+    val entradasMenu = archivo?.let { entradasHerramientas(rutaVista, it.formato, hayOriginalReparado) }.orEmpty()
+    val menuHerramientas: (@Composable () -> Unit)? = if (entradasMenu.isEmpty()) {
+        null
+    } else {
+        {
+            MenuMasHerramientas(entradasMenu) { entrada ->
+                val actual = archivo
+                when (entrada) {
+                    EntradaHerramienta.LEER_EN_VOZ_ALTA ->
+                        if (rutaVista == RutaVista.BLOQUES) {
+                            listo?.let { narradorVm.narrarDocumento(it.documento) }
+                        } else {
+                            // TXT: desde la primera línea visible, leyendo en flujo (sin cargar todo el archivo).
+                            narradorVm.narrarLineas(visor.lineasDesde(estadoLista.firstVisibleItemIndex + 1L))
+                        }
+                    EntradaHerramienta.REPARAR_CARACTERES ->
+                        if (rutaVista == RutaVista.BLOQUES) {
+                            narradorVm.detener()
+                            documentoVm.repararCaracteres()
+                        } else {
+                            guardarReparado.launch(nombreConSufijo(actual?.nombre, FormatoDocumento.TXT, "_reparado"))
+                        }
+                    EntradaHerramienta.DESHACER_REPARACION -> {
+                        narradorVm.detener()
+                        documentoVm.deshacerReparacion()
+                    }
+                    EntradaHerramienta.METADATOS -> actual?.let { metadatosVm.abrir(it) }
+                }
+            }
+        }
+    }
+    val informeAbierto = estadoMetadatos
+    if (informeAbierto != null) {
+        PanelMetadatos(
+            estado = informeAbierto,
+            alGuardarCopia = {
+                val a = archivo
+                val formato = a?.formato
+                if (a != null && formato != null) {
+                    guardarCopiaSinMetadatos.launch(mimeDe(formato) to nombreConSufijo(a.nombre, formato, "_sin_metadatos"))
+                }
+            },
+            alCerrar = metadatosVm::cerrar,
+        )
     }
     if (avisoPdfVisible) {
         // K-44 A7: el aviso de fidelidad va SIEMPRE antes de abrir el selector de guardado del PDF.
@@ -374,6 +477,8 @@ private fun VisorApp(
         contenidoAlterno = contenidoAlterno,
         menuConvertir = menuConvertir,
         botonAnalisis = botonAnalisis,
+        menuHerramientas = menuHerramientas,
+        estadoLista = estadoLista,
         estado = estado,
         onAbrir = { selector.launch(arrayOf("*/*")) },
         resolverSalto = visor::resolverSalto,
@@ -390,10 +495,18 @@ private fun VisorApp(
         onCancelarBusqueda = visor::cancelarBusqueda,
         onReiniciarBusqueda = visor::reiniciarBusqueda,
     )
-    SnackbarHost(
-        hostState = snackbar,
-        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-    )
+    // Controles del narrador sobre el Snackbar; solo se dibujan mientras el estado no es Inactivo ni Listo.
+    Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+        ControlesNarrador(
+            estado = estadoNarrador,
+            alPausar = narradorVm::pausar,
+            alReanudar = narradorVm::reanudar,
+            alDetener = narradorVm::detener,
+            alCambiarVelocidad = narradorVm::velocidad,
+            velocidad = velocidadNarrador,
+        )
+        SnackbarHost(hostState = snackbar)
+    }
     }
 }
 
@@ -421,6 +534,10 @@ fun PantallaVisor(
     menuConvertir: (@Composable () -> Unit)? = null,
     // K-07r: botón "Análisis" de la barra superior (null = oculto).
     botonAnalisis: (@Composable () -> Unit)? = null,
+    // K-ola3: menú "Más herramientas" de la barra superior (null = oculto).
+    menuHerramientas: (@Composable () -> Unit)? = null,
+    // K-ola3: estado de la lista, elevado para saber cuál es la primera línea visible (narrador).
+    estadoLista: LazyListState = rememberLazyListState(),
 ) {
     val textoActivo = contenidoAlterno == null
     var campo by rememberSaveable { mutableStateOf("") }
@@ -430,7 +547,6 @@ fun PantallaVisor(
     var mostrarInformacion by rememberSaveable { mutableStateOf(false) }
     // K-18: igual que el panel de K-15, guardado con rememberSaveable para que siga abierto al rotar.
     var mostrarAjustes by rememberSaveable { mutableStateOf(false) }
-    val estadoLista = rememberLazyListState()
     val desplazamientoTexto = rememberScrollState()
     val alcance = rememberCoroutineScope()
     var saltoEnCurso by remember { mutableStateOf<Job?>(null) }
@@ -596,6 +712,7 @@ fun PantallaVisor(
             onAjustes = { mostrarAjustes = true },
             menuConvertir = menuConvertir,
             botonAnalisis = botonAnalisis,
+            menuHerramientas = menuHerramientas,
         )
 
         // Panel colapsable justo debajo de la barra superior y encima de la lista. Es un `if` propio:
@@ -742,6 +859,7 @@ private fun BarraSuperior(
     onAjustes: () -> Unit,
     menuConvertir: (@Composable () -> Unit)? = null,
     botonAnalisis: (@Composable () -> Unit)? = null,
+    menuHerramientas: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -774,6 +892,7 @@ private fun BarraSuperior(
             )
             botonAnalisis?.invoke()
             menuConvertir?.invoke()
+            menuHerramientas?.invoke()
             IconoBarra(descripcion = "Abrir archivo", onClick = onAbrir, dibujo = ::dibujarCarpeta)
             IconoBarra(
                 descripcion = "Información",
@@ -797,6 +916,7 @@ private fun IconoBarra(
     descripcion: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     dibujo: DrawScope.(color: Color, trazo: Stroke, u: Float) -> Unit,
 ) {
     val base = MaterialTheme.colorScheme.onSurface
@@ -804,7 +924,7 @@ private fun IconoBarra(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.semantics { contentDescription = descripcion },
+        modifier = modifier.semantics { contentDescription = descripcion },
     ) {
         Canvas(modifier = Modifier.size(24.dp)) {
             val u = size.width / 24f
@@ -842,6 +962,37 @@ private fun dibujarAjustes(escena: DrawScope, color: Color, trazo: Stroke, u: Fl
     linea(4f, 12.8f, 16f); linea(17.2f, 20f, 16f)
     escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(9f * u, 8f * u), style = trazo)
     escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(15f * u, 16f * u), style = trazo)
+}
+
+/** Tres puntos verticales (Más herramientas). */
+private fun dibujarTresPuntos(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
+    for (y in listOf(5f, 12f, 19f)) escena.drawCircle(color = color, radius = 1.7f * u, center = Offset(12f * u, y * u))
+}
+
+/** Botón de tres puntos con la lista de herramientas que aplican al archivo abierto. */
+@Composable
+private fun MenuMasHerramientas(entradas: List<EntradaHerramienta>, alElegir: (EntradaHerramienta) -> Unit) {
+    var abierto by remember { mutableStateOf(false) }
+    Box {
+        IconoBarra(
+            descripcion = "Más herramientas",
+            onClick = { abierto = true },
+            modifier = Modifier.testTag("boton_mas_herramientas"),
+            dibujo = ::dibujarTresPuntos,
+        )
+        DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+            for (entrada in entradas) {
+                DropdownMenuItem(
+                    text = { Text(entrada.etiqueta) },
+                    onClick = {
+                        abierto = false
+                        alElegir(entrada)
+                    },
+                    modifier = Modifier.testTag("menu_" + entrada.name.lowercase()),
+                )
+            }
+        }
+    }
 }
 
 /** Lupa (Buscar en el archivo). */

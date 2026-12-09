@@ -231,11 +231,11 @@ class K07rAnalizadorTest {
     @Test
     fun K07r_registro_tieneLosDetectoresDeLaOla2YUnDocumentoLimpioNoDaHallazgos() {
         assertEquals(
-            listOf("DetectorTextoCamuflado", "DetectorEnlaces"),
+            listOf("DetectorTextoCamuflado", "DetectorEnlaces", "DetectorMojibakeDocumento"),
             detectoresDocumentoRegistrados().map { it::class.simpleName },
         )
         assertEquals(
-            listOf("DetectorTextoCamufladoPlano", "DetectorTextoOculto", "DetectorCodigoActivo"),
+            listOf("DetectorTextoCamufladoPlano", "DetectorTextoOculto", "DetectorCodigoActivo", "DetectorMojibakeTxt"),
             detectoresArchivoRegistrados().map { it::class.simpleName },
         )
         val r = Analizador(detectoresDocumentoRegistrados(), detectoresArchivoRegistrados())
