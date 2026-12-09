@@ -30,6 +30,7 @@ enum class EntradaHerramienta(val etiqueta: String) {
     REPARAR_CARACTERES("Reparar caracteres"),
     DESHACER_REPARACION("Deshacer reparación"),
     METADATOS("Metadatos"),
+    EDITAR("Editar (guarda una copia)"),
 }
 
 /** Formatos cuyos metadatos se pueden leer (K-19). */
@@ -45,6 +46,8 @@ val FORMATOS_CON_METADATOS: Set<FormatoDocumento> = setOf(
  *  - "Leer en voz alta" y "Reparar caracteres": vista de bloques, y TXT en el visor de texto. En PDF, no.
  *  - "Deshacer reparación" reemplaza a "Reparar caracteres" solo en bloques y mientras haya un original guardado.
  *  - "Metadatos": DOCX, XLSX, PPTX, ODT, ODS, ODP, PDF y RTF, en cualquier ruta.
+ *  - "Editar (guarda una copia)" (K-24): TXT en el visor de texto, y MD en el visor de texto o en bloques.
+ *    Siempre va al final de la lista, después de "Metadatos".
  */
 fun entradasHerramientas(
     ruta: RutaVista,
@@ -59,6 +62,9 @@ fun entradasHerramientas(
             add(if (deshacer) EntradaHerramienta.DESHACER_REPARACION else EntradaHerramienta.REPARAR_CARACTERES)
         }
         if (formato != null && formato in FORMATOS_CON_METADATOS) add(EntradaHerramienta.METADATOS)
+        val editable = (formato == FormatoDocumento.TXT && ruta == RutaVista.TEXTO) ||
+            (formato == FormatoDocumento.MD && (ruta == RutaVista.TEXTO || ruta == RutaVista.BLOQUES))
+        if (editable) add(EntradaHerramienta.EDITAR)
     }
 }
 

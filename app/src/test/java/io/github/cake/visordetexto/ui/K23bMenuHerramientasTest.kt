@@ -13,13 +13,14 @@ class K23bMenuHerramientasTest {
     private val reparar = EntradaHerramienta.REPARAR_CARACTERES
     private val deshacer = EntradaHerramienta.DESHACER_REPARACION
     private val metadatos = EntradaHerramienta.METADATOS
+    private val editar = EntradaHerramienta.EDITAR
 
     private fun entradas(ruta: RutaVista, formato: FormatoDocumento?, original: Boolean = false) =
         entradasHerramientas(ruta, formato, original)
 
     @Test
     fun K23b_menu_txtEnVisorDeTextoOfreceLeerYReparar() {
-        assertEquals(listOf(leer, reparar), entradas(RutaVista.TEXTO, FormatoDocumento.TXT))
+        assertEquals(listOf(leer, reparar, editar), entradas(RutaVista.TEXTO, FormatoDocumento.TXT))
     }
 
     @Test
@@ -35,7 +36,8 @@ class K23bMenuHerramientasTest {
     @Test
     fun K23b_menu_bloquesDeFormatosSinMetadatosNoOfreceMetadatos() {
         for (f in listOf(FormatoDocumento.MD, FormatoDocumento.CSV, FormatoDocumento.JSON, FormatoDocumento.HTML, FormatoDocumento.XML, FormatoDocumento.ZIP)) {
-            assertEquals("formato $f", listOf(leer, reparar), entradas(RutaVista.BLOQUES, f))
+            val esperado = if (f == FormatoDocumento.MD) listOf(leer, reparar, editar) else listOf(leer, reparar)
+            assertEquals("formato $f", esperado, entradas(RutaVista.BLOQUES, f))
         }
     }
 
@@ -72,7 +74,7 @@ class K23bMenuHerramientasTest {
         assertEquals(listOf(leer, deshacer, metadatos), entradas(RutaVista.BLOQUES, FormatoDocumento.DOCX, original = true))
         assertEquals(listOf(leer, reparar, metadatos), entradas(RutaVista.BLOQUES, FormatoDocumento.DOCX, original = false))
         // En TXT no hay original en memoria: siempre "Reparar caracteres".
-        assertEquals(listOf(leer, reparar), entradas(RutaVista.TEXTO, FormatoDocumento.TXT, original = true))
+        assertEquals(listOf(leer, reparar, editar), entradas(RutaVista.TEXTO, FormatoDocumento.TXT, original = true))
     }
 
     @Test
