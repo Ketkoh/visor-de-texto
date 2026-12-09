@@ -272,6 +272,85 @@ class K24TextoEditableTest {
         assertEquals(par, String(copia(par, forma(Codificacion.UTF8)).datos, Charsets.UTF_8))
     }
 
+    // Ronda 2
+    @Test
+    fun K24_r2_mixtoAvisaAlAbrirYAlGuardar() {
+        val r = editable("a\r\nb\nc\nd".toByteArray())
+        assertTrue(r.forma.mixto)
+        assertEquals(FinDeLinea.LF, r.forma.finDeLinea)
+        assertEquals(listOf("El archivo mezcla tipos de salto de línea; la copia usará uno solo."), r.avisos)
+        assertEquals("Los saltos de línea se unificaron.", copia(r.texto, r.forma).aviso)
+    }
+
+    @Test
+    fun K24_r2_avisosSeUnenConEspacio() {
+        val c = copia("a", forma(Codificacion.WINDOWS_1252).copy(mixto = true))
+        assertEquals(
+            "La copia se guardó en UTF-8 (el original estaba en Windows-1252). Los saltos de línea se unificaron.",
+            c.aviso,
+        )
+    }
+
+    @Test
+    fun K24_r2_windows1252ByteIndefinidoAvisa() {
+        // El JDK decodifica 0x81 como U+FFFD (se comprueba aquí); aun si fuera un control C1, el aviso se da.
+        val r = editable(byteArrayOf('A'.code.toByte(), 0x81.toByte(), 'B'.code.toByte()))
+        assertEquals(Codificacion.WINDOWS_1252, r.forma.codificacion)
+        assertEquals(Char(0xFFFD), r.texto[1])
+        assertEquals(1, r.avisos.size)
+        assertTrue(r.avisos[0].contains(Char(0xFFFD)))
+        assertTrue(r.avisos[0].startsWith("Algunos caracteres no se pudieron leer"))
+    }
+
+    @Test
+    fun K24_r2_utf16LongitudImparAvisa() {
+        val r = editable(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 'a'.code.toByte(), 0, 'b'.code.toByte()))
+        assertEquals(Codificacion.UTF16LE, r.forma.codificacion)
+        assertEquals(1, r.avisos.size)
+        assertTrue(r.avisos[0].contains(Char(0xFFFD)))
+    }
+
+    @Test
+    fun K24_r2_utf16LESinBomSeDecodifica() {
+        val r = editable("Hola mundo".toByteArray(Charsets.UTF_16LE))
+        assertEquals("Hola mundo", r.texto)
+        assertEquals(Codificacion.UTF16LE, r.forma.codificacion)
+        assertFalse(r.forma.conBom)
+        assertTrue(r.avisos.isEmpty())
+    }
+
+    @Test
+    fun K24_r2_nulAlGuardarEsRechazado() {
+        val r = serializarCopia("a${0.toChar()}b", forma(Codificacion.UTF8))
+        assertEquals(
+            ResultadoCopia.Rechazada("El texto contiene caracteres nulos y no se puede guardar."),
+            r,
+        )
+    }
+
+    @Test
+    fun K24_r2_lectorTerminaSiReadDevuelveCeroVariasVeces() {
+        val flujo = object : InputStream() {
+            var ceros = 3
+            var enviado = false
+            override fun read(): Int = if (enviado) -1 else { enviado = true; 'x'.code }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (ceros > 0) { ceros--; return 0 }
+                return -1
+            }
+        }
+        val r = lectorAcotado(flujo)
+        assertNotNull(r)
+        assertEquals(1, r!!.size)
+    }
+
+    @Test
+    fun K24_r2_utf8LimpioNoTieneAvisos() {
+        assertTrue(editable("hola\n$cafe\n".toByteArray()).avisos.isEmpty())
+        assertTrue(editable(ByteArray(0)).avisos.isEmpty())
+        assertTrue(editable("a\r\nb\r\n".toByteArray()).avisos.isEmpty())
+    }
+
     // A11
     @Test
     fun K24_hayCambios_igualYDistinto() {
