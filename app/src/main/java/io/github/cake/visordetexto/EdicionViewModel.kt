@@ -11,6 +11,10 @@ import io.github.cake.visordetexto.android.ResultadoRevision
 import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.borrarDestinoSaf
 import io.github.cake.visordetexto.android.esElOrigen
+import io.github.cake.visordetexto.android.mismoArchivo
+import io.github.cake.visordetexto.ui.AccionDestino
+import io.github.cake.visordetexto.ui.debeBorrarseDestino
+import io.github.cake.visordetexto.ui.decidirDestino
 import io.github.cake.visordetexto.core.analisis.muestraSegura
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.edicion.FormaOriginal
@@ -78,11 +82,15 @@ sealed interface EstadoOrtografia {
     data class NoDisponible(val mensaje: String) : EstadoOrtografia
 }
 
-/** Orden para el editor: reemplazar solo el rango [inicio, fin) por [nuevo], sin rehacer todo el texto. */
-class ReemplazoEnEditor(val inicio: Int, val fin: Int, val nuevo: String)
+/**
+ * Orden para el editor: reemplazar solo el rango [inicio, fin) por [nuevo], sin rehacer todo el texto.
+ * El EditText solo lo aplica si el texto de ese rango es exactamente [esperado].
+ */
+class ReemplazoEnEditor(val inicio: Int, val fin: Int, val nuevo: String, val esperado: String)
 
 private const val MENSAJE_NO_LEIDO = "No se pudo leer el archivo."
 private const val MENSAJE_TEXTO_CAMBIO = "El texto cambió; vuelve a revisar la ortografía"
+private const val MENSAJE_GUARDADO_EN_CURSO = "Ya hay un guardado en curso"
 private const val MENSAJE_ORIGINAL = "No se puede sobrescribir el archivo original"
 
 /**
@@ -189,87 +197,132 @@ class EdicionViewModel(application: Application) : AndroidViewModel(application)
             is ResultadoEdicion.NoEditable -> EstadoEdicion.NoEditable(r.mensaje)
         }
 
+    private val _guardando = MutableStateFlow(false)
+
+    /** true mientras se escribe una copia; la interfaz desactiva "Guardar copia". */
+    val guardando: StateFlow<Boolean> = _guardando.asStateFlow()
+
+    /** Copia ya serializada (con el texto del que salió), a la espera del destino del selector. */
+    private var pendiente: Pair<String, ResultadoCopia.Bytes>? = null
+
     /**
-     * Guarda el texto actual como una copia en [destino] (un archivo NUEVO elegido con el selector del
-     * sistema). Rechaza un destino igual al origen sin borrarlo; si falla, borra el destino a medias.
+     * Paso previo al selector de guardado: serializa el texto actual. Devuelve `true` si se puede abrir
+     * el selector. Si el texto se rechaza (o ya hay un guardado en curso) deja el mensaje y devuelve
+     * `false`: no se abre el selector, así no se crea ningún archivo que haya que borrar.
+     */
+    fun pedirGuardado(): Boolean {
+        val e = _estado.value as? EstadoEdicion.Editando
+        if (e == null) {
+            _mensaje.value = "No hay archivo para guardar"
+            return false
+        }
+        if (_guardando.value) {
+            _mensaje.value = MENSAJE_GUARDADO_EN_CURSO
+            return false
+        }
+        val texto = textoActual
+        return when (val copia = serializarCopia(texto, e.forma)) {
+            is ResultadoCopia.Rechazada -> {
+                pendiente = null
+                _mensaje.value = copia.mensaje
+                false
+            }
+            is ResultadoCopia.Bytes -> {
+                pendiente = texto to copia
+                true
+            }
+        }
+    }
+
+    /** El usuario cerró el selector sin elegir destino. */
+    fun cancelarGuardado() {
+        pendiente = null
+    }
+
+    /**
+     * Escribe la copia en [destino] (un archivo NUEVO elegido con el selector del sistema). Qué hacer
+     * con el destino lo decide [decidirDestino]. Un destino igual al origen nunca se escribe ni se
+     * borra; un destino descartado se borra SOLO si [mismoArchivo] comprueba que no es el origen. Si
+     * el texto cambió desde [pedirGuardado], se vuelve a serializar en este momento.
      */
     fun guardarCopia(destino: Uri) {
         val resolver = getApplication<Application>().contentResolver
         val e = _estado.value as? EstadoEdicion.Editando
-        if (e == null) {
-            _mensaje.value = "No hay archivo para guardar"
-            return
-        }
-        if (esElOrigen(destino, e.uri)) {
-            _mensaje.value = MENSAJE_ORIGINAL // nunca se borra: es el original
-            return
-        }
-        if (trabajoGuardado?.isActive == true) {
-            _mensaje.value = "Ya hay un guardado en curso"
-            borrarDestinoSaf(resolver, destino)
-            return
-        }
         val texto = textoActual
+        val copia: ResultadoCopia? = if (e == null) {
+            null
+        } else {
+            val p = pendiente
+            if (p != null && p.first == texto) p.second else serializarCopia(texto, e.forma)
+        }
+        pendiente = null
+        val accion = decidirDestino(
+            hayEdicion = e != null,
+            destinoEsOrigenPorTexto = e != null && esElOrigen(destino, e.uri),
+            guardando = _guardando.value,
+            copiaRechazada = copia is ResultadoCopia.Rechazada,
+        )
+        when (accion) {
+            AccionDestino.NO_TOCAR -> {
+                _mensaje.value = if (e == null) "No hay archivo para guardar" else MENSAJE_ORIGINAL
+                return
+            }
+            AccionDestino.RECHAZAR_Y_BORRAR_SI_ES_OTRO -> {
+                _mensaje.value = if (_guardando.value) {
+                    MENSAJE_GUARDADO_EN_CURSO
+                } else {
+                    (copia as ResultadoCopia.Rechazada).mensaje
+                }
+                val origen = e?.uri ?: return
+                viewModelScope.launch(Dispatchers.IO) {
+                    if (debeBorrarseDestino(mismoArchivo(resolver, origen, destino))) {
+                        borrarDestinoSaf(resolver, destino)
+                    }
+                }
+                return
+            }
+            AccionDestino.GUARDAR -> Unit
+        }
+        val editando = e ?: return
+        val bytes = copia as? ResultadoCopia.Bytes ?: return
+        _guardando.value = true
         trabajoGuardado = viewModelScope.launch {
             val resultado: Pair<String, Boolean> = try {
-                withContext(Dispatchers.IO) { escribirCopia(e, texto, destino) }
+                withContext(Dispatchers.IO) { escribirCopia(editando, bytes, destino) }
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
                 "No se pudo guardar la copia" to false
+            } finally {
+                _guardando.value = false
             }
             _mensaje.value = resultado.first
             val actual = _estado.value
-            if (resultado.second && actual is EstadoEdicion.Editando && actual.uri == e.uri) {
+            if (resultado.second && actual is EstadoEdicion.Editando && actual.uri == editando.uri) {
                 _estado.value = actual.copy(textoGuardado = texto)
             }
         }
     }
 
     /** Devuelve (mensaje, éxito). Corre en IO. */
-    private fun escribirCopia(e: EstadoEdicion.Editando, texto: String, destino: Uri): Pair<String, Boolean> {
-        val resolver = getApplication<Application>().contentResolver
-        when (val copia = serializarCopia(texto, e.forma)) {
-            is ResultadoCopia.Rechazada -> {
-                borrarDestinoVacioSiNoEsOrigen(e.uri, destino)
-                return copia.mensaje to false
-            }
-            is ResultadoCopia.Bytes -> {
-                try {
-                    val salida = abrirSalidaSegura(resolver, e.uri, destino) ?: throw IOException("sin salida")
-                    salida.use { it.write(copia.datos) }
-                } catch (ex: DestinoEsOrigenException) {
-                    return MENSAJE_ORIGINAL to false // nunca se borra: es el original
-                } catch (ex: Throwable) {
-                    borrarDestinoSaf(resolver, destino)
-                    if (ex is CancellationException) throw ex
-                    return "No se pudo guardar la copia" to false
-                }
-                val nombre = MetadatosArchivo.consultar(resolver, destino).nombre
-                    ?: destino.lastPathSegment ?: "copia"
-                val base = "Copia guardada: ${muestraSegura(nombre, 80)}"
-                return (if (copia.aviso != null) "$base. ${copia.aviso}" else base) to true
-            }
-        }
-    }
-
-    /**
-     * Borra el destino vacío solo si no es el original. La comprobación abre la salida con
-     * [abrirSalidaSegura], que lanza [DestinoEsOrigenException] sin truncar si coinciden (también
-     * cuando llegan por dos URI distintas). Es reducción de riesgo, no garantía.
-     */
-    private fun borrarDestinoVacioSiNoEsOrigen(origen: Uri, destino: Uri) {
+    private fun escribirCopia(e: EstadoEdicion.Editando, copia: ResultadoCopia.Bytes, destino: Uri): Pair<String, Boolean> {
         val resolver = getApplication<Application>().contentResolver
         try {
-            abrirSalidaSegura(resolver, origen, destino)?.close()
+            val salida = abrirSalidaSegura(resolver, e.uri, destino) ?: throw IOException("sin salida")
+            salida.use { it.write(copia.datos) }
         } catch (ex: DestinoEsOrigenException) {
-            return
-        } catch (ex: Exception) {
-            // Se sigue: el destino es un archivo nuevo que no se pudo abrir.
+            return MENSAJE_ORIGINAL to false // nunca se borra: es el original
+        } catch (ex: Throwable) {
+            // abrirSalidaSegura ya comprobó la identidad (o el texto de la URI): aquí el destino es otro archivo.
+            borrarDestinoSaf(resolver, destino)
+            if (ex is CancellationException) throw ex
+            return "No se pudo guardar la copia" to false
         }
-        borrarDestinoSaf(resolver, destino)
+        val nombre = MetadatosArchivo.consultar(resolver, destino).nombre
+            ?: destino.lastPathSegment ?: "copia"
+        val base = "Copia guardada: ${muestraSegura(nombre, 80)}"
+        return (if (copia.aviso != null) "$base. ${copia.aviso}" else base) to true
     }
-
     /** Vuelve a [EstadoEdicion.Inactivo]. Cancela la apertura y la revisión; un guardado ya iniciado termina. */
     fun cerrar() {
         trabajoApertura?.cancel()
@@ -336,8 +389,14 @@ class EdicionViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         textoActual = r.texto
-        _reemplazos.tryEmit(ReemplazoEnEditor(error.inicio, error.fin, sugerencia))
+        _reemplazos.tryEmit(ReemplazoEnEditor(error.inicio, error.fin, sugerencia, error.palabra))
         _ortografia.value = lista.copy(errores = r.errores)
+    }
+
+    /** El EditText no aplicó un reemplazo porque su texto ya no coincidía: avisa y pide revisar de nuevo. */
+    fun reemplazoRechazado() {
+        _mensaje.value = MENSAJE_TEXTO_CAMBIO
+        _ortografia.value = EstadoOrtografia.Inactiva
     }
 
     /** Quita el error [indice] de la lista sin cambiar el texto. */

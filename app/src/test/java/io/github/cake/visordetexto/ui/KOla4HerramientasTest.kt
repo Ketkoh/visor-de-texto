@@ -145,4 +145,48 @@ class KOla4HerramientasTest {
     fun K25_ui_sugerenciasConCaracteresRarosNoSeMuestran() {
         assertEquals(listOf("casa", "caza"), sugerenciasMostrables(listOf("casa", "", "ca‮sa", "caza")))
     }
+
+    // ---- Ronda 2: decisiones puras ----
+
+    @Test
+    fun K24_ui_destinoNuevoConCopiaValidaSeGuarda() {
+        assertEquals(AccionDestino.GUARDAR, decidirDestino(true, false, guardando = false, copiaRechazada = false))
+    }
+
+    @Test
+    fun K24_ui_destinoIgualAlOrigenNuncaSeTocaAunqueHayaRechazoOGuardadoDoble() {
+        for (guardando in listOf(false, true)) for (rechazada in listOf(false, true)) {
+            assertEquals(AccionDestino.NO_TOCAR, decidirDestino(true, true, guardando, rechazada))
+        }
+    }
+
+    @Test
+    fun K24_ui_sinEdicionNoSeTocaNada() {
+        assertEquals(AccionDestino.NO_TOCAR, decidirDestino(false, false, guardando = false, copiaRechazada = false))
+    }
+
+    @Test
+    fun K24_ui_rechazoTardioOGuardadoDobleBorraSoloSiEsOtroArchivo() {
+        assertEquals(AccionDestino.RECHAZAR_Y_BORRAR_SI_ES_OTRO, decidirDestino(true, false, guardando = false, copiaRechazada = true))
+        assertEquals(AccionDestino.RECHAZAR_Y_BORRAR_SI_ES_OTRO, decidirDestino(true, false, guardando = true, copiaRechazada = false))
+    }
+
+    @Test
+    fun K24_ui_soloSeBorraCuandoSeComprobóQueEsOtroArchivo() {
+        assertTrue(debeBorrarseDestino(false))
+        assertFalse(debeBorrarseDestino(true))
+        assertFalse(debeBorrarseDestino(null))
+    }
+
+    @Test
+    fun K25_ui_progresoInicialDiceQueSePreparaLaRevision() {
+        assertEquals("Preparando la revisión…", textoRevisando(0, 0))
+        assertEquals("Revisando… 2 de 5", textoRevisando(2, 5))
+    }
+
+    @Test
+    fun K25_ui_descripcionesAccesiblesLlevanLaPalabra() {
+        assertEquals("Reemplazar pescdo por pescado", descripcionReemplazo("pescdo", "pescado"))
+        assertEquals("Ignorar pescdo", descripcionIgnorar("pescdo"))
+    }
 }

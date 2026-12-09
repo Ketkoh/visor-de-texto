@@ -61,6 +61,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -68,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -387,9 +389,10 @@ private fun VisorApp(
     val estadoOrtografia by edicionVm.ortografia.collectAsState()
     val mensajeEdicion by edicionVm.mensaje.collectAsState()
     val abrirPendiente by edicionVm.abrirPendiente.collectAsState()
+    val guardando by edicionVm.guardando.collectAsState()
     val alcanceEdicion = rememberCoroutineScope()
     val guardarCopiaEditada = rememberLauncherForActivityResult(CrearDocumentoConMime()) { uri ->
-        if (uri != null) edicionVm.guardarCopia(uri)
+        if (uri != null) edicionVm.guardarCopia(uri) else edicionVm.cancelarGuardado()
     }
     LaunchedEffect(mensajeEdicion) {
         mensajeEdicion?.let {
@@ -523,7 +526,10 @@ private fun VisorApp(
     }
     Box(modifier = modifier.fillMaxSize()) {
     val editando = estadoEdicion as? EstadoEdicion.Editando
-    if (editando != null) {
+    ConmutadorEditorVisor(
+        editando = editando != null,
+        editor = {
+        if (editando != null) key(editando.uri) {
         PantallaEditor(
             nombre = editando.nombre,
             avisos = editando.avisos,
@@ -533,17 +539,24 @@ private fun VisorApp(
             hayCambios = edicionVm::hayCambios,
             alCambiarTexto = edicionVm::textoCambiado,
             alGuardarCopia = {
-                guardarCopiaEditada.launch(
-                    mimeDe(editando.formato) to nombreConSufijo(editando.nombre, editando.formato, "_editado"),
-                )
+                // La copia se serializa ANTES del selector: si el texto se rechaza no se crea ningún archivo.
+                if (edicionVm.pedirGuardado()) {
+                    guardarCopiaEditada.launch(
+                        mimeDe(editando.formato) to nombreConSufijo(editando.nombre, editando.formato, "_editado"),
+                    )
+                }
             },
             alRevisarOrtografia = edicionVm::revisarOrtografia,
             alAplicarSugerencia = edicionVm::aplicarSugerencia,
             alIgnorar = edicionVm::ignorar,
             alCerrarOrtografia = edicionVm::cerrarOrtografia,
             alCerrar = edicionVm::cerrar,
+            guardando = guardando,
+            alReemplazoRechazado = edicionVm::reemplazoRechazado,
         )
-    } else {
+        }
+        },
+        visor = {
     PantallaVisor(
         contenidoAlterno = contenidoAlterno,
         menuConvertir = menuConvertir,
@@ -566,9 +579,14 @@ private fun VisorApp(
         onCancelarBusqueda = visor::cancelarBusqueda,
         onReiniciarBusqueda = visor::reiniciarBusqueda,
     )
-    }
+        },
+    )
     if (estadoEdicion is EstadoEdicion.Cargando) {
-        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        CircularProgressIndicator(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .semantics { contentDescription = "Cargando el editor" },
+        )
     }
     // Controles del narrador sobre el Snackbar; solo se dibujan mientras el estado no es Inactivo ni Listo.
     Column(
@@ -587,6 +605,25 @@ private fun VisorApp(
         )
         SnackbarHost(hostState = snackbar)
     }
+    }
+}
+
+/**
+ * Alterna entre el editor y el visor. El visor vive dentro de un SaveableStateProvider: al abrir el
+ * editor su estado local (búsqueda y su consulta, último resultado desplazado, desplazamiento del texto,
+ * paneles de Información y Ajustes) se guarda y se restaura al volver, en vez de perderse.
+ */
+@Composable
+internal fun ConmutadorEditorVisor(
+    editando: Boolean,
+    editor: @Composable () -> Unit,
+    visor: @Composable () -> Unit,
+) {
+    val almacen = rememberSaveableStateHolder()
+    if (editando) {
+        editor()
+    } else {
+        almacen.SaveableStateProvider("visor") { visor() }
     }
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnPreDraw
 import androidx.core.widget.doAfterTextChanged
 import io.github.cake.visordetexto.EstadoOrtografia
 import io.github.cake.visordetexto.ReemplazoEnEditor
@@ -122,6 +124,8 @@ fun DialogoDescartarCambios(alDescartar: () -> Unit, alSeguirEditando: () -> Uni
  * @param reemplazos eventos de un solo uso para reemplazar un rango del texto (aplicar sugerencia).
  * @param hayCambios consulta si hay cambios sin guardar; se llama solo al intentar cerrar.
  * @param alCambiarTexto recibe el texto completo tras cada cambio del EditText.
+ * @param guardando hay un guardado en curso: "Guardar copia" queda desactivado.
+ * @param alReemplazoRechazado el EditText no aplicó un reemplazo porque su texto ya no coincidía.
  */
 @Composable
 fun PantallaEditor(
@@ -139,25 +143,38 @@ fun PantallaEditor(
     alCerrarOrtografia: () -> Unit,
     alCerrar: () -> Unit,
     modifier: Modifier = Modifier,
+    guardando: Boolean = false,
+    alReemplazoRechazado: () -> Unit = {},
 ) {
     var confirmarDescarte by rememberSaveable { mutableStateOf(false) }
     val intentarCerrar: () -> Unit = {
         if (hayCambios()) confirmarDescarte = true else alCerrar()
     }
-    BackHandler(onBack = intentarCerrar)
+    // Atrás con el panel de ortografía abierto cierra primero el panel.
+    val panelAbierto = ortografia !is EstadoOrtografia.Inactiva
+    BackHandler(onBack = { if (panelAbierto) alCerrarOrtografia() else intentarCerrar() })
 
     val vista = remember { mutableStateOf<EditText?>(null) }
     val colorTexto = MaterialTheme.colorScheme.onSurface.toArgb()
     val colorFondo = MaterialTheme.colorScheme.surface.toArgb()
     val colorSeleccion = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f).toArgb()
     val alCambiarTextoVigente by rememberUpdatedState(alCambiarTexto)
+    val alReemplazoRechazadoVigente by rememberUpdatedState(alReemplazoRechazado)
+    // false hasta que el EditText termina su primer layout con el texto cargado.
+    var textoListo by remember { mutableStateOf(false) }
 
     LaunchedEffect(reemplazos) {
         reemplazos.collect { r ->
             val ed = vista.value ?: return@collect
             val editable = ed.text
-            if (r.inicio in 0..r.fin && r.fin <= editable.length) {
+            if (r.inicio in 0..r.fin && r.fin <= editable.length &&
+                editable.substring(r.inicio, r.fin) == r.esperado
+            ) {
                 editable.replace(r.inicio, r.fin, r.nuevo)
+            } else {
+                // El texto cambió: se resincroniza el texto del ViewModel y se avisa; no se reemplaza nada.
+                alCambiarTextoVigente(editable.toString())
+                alReemplazoRechazadoVigente()
             }
         }
     }
@@ -181,6 +198,7 @@ fun PantallaEditor(
         ) {
             TextButton(
                 onClick = alGuardarCopia,
+                enabled = !guardando,
                 modifier = Modifier
                     .semantics { contentDescription = "Guardar una copia del texto editado" }
                     .testTag("boton_editor_guardar"),
@@ -215,34 +233,60 @@ fun PantallaEditor(
             )
         }
 
-        AndroidView(
-            modifier = Modifier.weight(1f).fillMaxWidth().testTag("editor_texto"),
-            factory = { contexto ->
-                EditText(contexto).apply {
-                    // Sin TYPE_TEXT_FLAG_NO_SUGGESTIONS: así el teclado puede subrayar los errores.
-                    inputType = InputType.TYPE_CLASS_TEXT or
-                        InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                        InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                    isSingleLine = false
-                    setHorizontallyScrolling(false)
-                    gravity = Gravity.TOP or Gravity.START
-                    // El texto puede ser de 1 MB: no se guarda en el estado de la vista (evita
-                    // TransactionTooLargeException). Sobrevive a la rotación porque lo guarda el ViewModel.
-                    isSaveEnabled = false
-                    setPadding(16, 16, 16, 16)
-                    setText(textoInicial) // UNA sola vez, al crear la vista
-                    doAfterTextChanged { alCambiarTextoVigente(it?.toString().orEmpty()) }
-                    vista.value = this
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize().testTag("editor_texto"),
+                factory = { contexto ->
+                    EditText(contexto).apply {
+                        // Sin TYPE_TEXT_FLAG_NO_SUGGESTIONS: así el teclado puede subrayar los errores.
+                        inputType = InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                        isSingleLine = false
+                        setHorizontallyScrolling(false)
+                        gravity = Gravity.TOP or Gravity.START
+                        hint = "Escribe aquí"
+                        contentDescription = "Texto del archivo"
+                        // El texto puede ser de 1 MB: no se guarda en el estado de la vista (evita
+                        // TransactionTooLargeException). Sobrevive a la rotación porque lo guarda el ViewModel.
+                        isSaveEnabled = false
+                        setPadding(16, 16, 16, 16)
+                        vista.value = this
+                        // El texto se fija UNA sola vez, después del primer cuadro, para que se vea el aviso
+                        // "Preparando el editor…" mientras el EditText calcula el diseño de un texto grande.
+                        post {
+                            setText(textoInicial)
+                            doAfterTextChanged { alCambiarTextoVigente(it?.toString().orEmpty()) }
+                            doOnPreDraw { textoListo = true }
+                        }
+                    }
+                },
+                update = { ed ->
+                    ed.setTextColor(colorTexto)
+                    ed.setBackgroundColor(colorFondo)
+                    ed.highlightColor = colorSeleccion
+                },
+                onRelease = { vista.value = null },
+            )
+            if (!textoListo) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .semantics(mergeDescendants = true) { contentDescription = "Preparando el editor" }
+                        .testTag("aviso_preparando_editor"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 2.dp)
+                        Text("Preparando el editor…")
+                    }
                 }
-            },
-            update = { ed ->
-                ed.setTextColor(colorTexto)
-                ed.setBackgroundColor(colorFondo)
-                ed.highlightColor = colorSeleccion
-            },
-            onRelease = { vista.value = null },
-        )
-
+            }
+        }
         if (ortografia !is EstadoOrtografia.Inactiva) {
             PanelOrtografia(
                 estado = ortografia,
@@ -314,8 +358,11 @@ private fun PanelOrtografia(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.padding(0.dp), strokeWidth = 2.dp)
-                    Text("Revisando… ${estado.hechos} de ${estado.total}", modifier = Modifier.testTag("texto_revisando"))
+                    CircularProgressIndicator(
+                        modifier = Modifier.semantics { contentDescription = "Revisando la ortografía" },
+                        strokeWidth = 2.dp,
+                    )
+                    Text(textoRevisando(estado.hechos, estado.total), modifier = Modifier.testTag("texto_revisando"))
                 }
             }
             is EstadoOrtografia.NoDisponible ->
@@ -372,14 +419,24 @@ private fun FilaError(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             sugerencias.forEachIndexed { j, s ->
-                OutlinedButton(onClick = { alAplicar(indice, s) }, modifier = Modifier.testTag("sugerencia_${indice}_$j")) {
+                OutlinedButton(
+                    onClick = { alAplicar(indice, s) },
+                    modifier = Modifier
+                        .semantics { contentDescription = descripcionReemplazo(error.palabra, s) }
+                        .testTag("sugerencia_${indice}_$j"),
+                ) {
                     Text(s)
                 }
             }
             if (sugerencias.isEmpty()) {
                 Text("Sin sugerencias", style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = { alIgnorar(indice) }, modifier = Modifier.testTag("ignorar_$indice")) {
+            TextButton(
+                onClick = { alIgnorar(indice) },
+                modifier = Modifier
+                    .semantics { contentDescription = descripcionIgnorar(error.palabra) }
+                    .testTag("ignorar_$indice"),
+            ) {
                 Text("Ignorar")
             }
         }

@@ -9,6 +9,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,6 +53,8 @@ class KOla4EditorTest {
     private var cerrado = 0
     private var aplicada: Pair<Int, String>? = null
     private var ignorada: Int? = null
+    private var guardando by mutableStateOf(false)
+    private var rechazos = 0
 
     private fun mostrar(texto: String) {
         regla.setContent {
@@ -60,8 +73,15 @@ class KOla4EditorTest {
                     alIgnorar = { ignorada = it },
                     alCerrarOrtografia = { ortografia = EstadoOrtografia.Inactiva },
                     alCerrar = { cerrado++ },
+                    guardando = guardando,
+                    alReemplazoRechazado = { rechazos++ },
                 )
             }
+        }
+        regla.waitForIdle()
+        // El texto se carga tras el primer cuadro: se espera a que desaparezca el aviso de preparación.
+        regla.waitUntil(30_000) {
+            regla.onAllNodesWithTag("aviso_preparando_editor").fetchSemanticsNodes().isEmpty()
         }
         regla.waitForIdle()
     }
@@ -176,7 +196,7 @@ class KOla4EditorTest {
         val fin = texto.length
         regla.runOnUiThread { ed.setSelection(fin) }
         val a = texto.indexOf("pescdo")
-        reemplazos.tryEmit(ReemplazoEnEditor(a, a + 6, "pescado"))
+        reemplazos.tryEmit(ReemplazoEnEditor(a, a + 6, "pescado", "pescdo"))
         regla.waitForIdle()
         val esperado = texto.substring(0, a) + "pescado" + texto.substring(a + 6)
         assertEquals(esperado, ed.text.toString())
@@ -240,5 +260,104 @@ class KOla4EditorTest {
         mostrar(texto)
         assertFalse(regla.runOnIdle { ortografia !is EstadoOrtografia.Inactiva })
         regla.onNodeWithTag("panel_ortografia").assertDoesNotExist()
+    }
+
+    // ---- Ronda 2 ----
+
+    @Test
+    fun K24_android_avisoPreparandoElEditorDesapareceAlTenerElTexto() {
+        mostrar("hola")
+        regla.onNodeWithTag("aviso_preparando_editor").assertDoesNotExist()
+        assertEquals("hola", editor().text.toString())
+    }
+
+    @Test
+    fun K24_android_guardarCopiaSeDesactivaMientrasSeGuarda() {
+        mostrar("hola")
+        regla.onNodeWithTag("boton_editor_guardar").assertIsEnabled()
+        regla.runOnIdle { guardando = true }
+        regla.waitForIdle()
+        regla.onNodeWithTag("boton_editor_guardar").assertIsNotEnabled()
+    }
+
+    @Test
+    fun K24_android_editorTieneHintYDescripcionAccesible() {
+        mostrar("hola")
+        val ed = editor()
+        assertEquals("Texto del archivo", ed.contentDescription.toString())
+        assertTrue(ed.hint.toString().isNotBlank())
+    }
+
+    @Test
+    fun K25_android_reemplazoConTextoDistintoNoCambiaNadaYAvisa() {
+        mostrar(texto)
+        val a = texto.indexOf("pescdo")
+        reemplazos.tryEmit(ReemplazoEnEditor(a, a + 6, "pescado", "otra cosa"))
+        regla.waitForIdle()
+        assertEquals(texto, editor().text.toString())
+        assertEquals(1, rechazos)
+    }
+
+    @Test
+    fun K25_android_atrasConElPanelAbiertoCierraPrimeroElPanel() {
+        hayCambios = true
+        mostrar(texto)
+        regla.runOnIdle { ortografia = EstadoOrtografia.Lista(emptyList(), completa = true, palabrasRevisadas = 3) }
+        regla.waitForIdle()
+        regla.onNodeWithTag("panel_ortografia").assertIsDisplayed()
+        atras()
+        regla.onNodeWithTag("panel_ortografia").assertDoesNotExist()
+        regla.onNodeWithText("¿Descartar los cambios?").assertDoesNotExist()
+        assertEquals(0, cerrado)
+    }
+
+    @Test
+    fun K25_android_progresoInicialDiceQueSePreparaLaRevision() {
+        mostrar(texto)
+        regla.runOnIdle { ortografia = EstadoOrtografia.Revisando(0, 0) }
+        regla.waitForIdle()
+        regla.onNodeWithText("Preparando la revisión…").assertIsDisplayed()
+    }
+
+    @Test
+    fun K25_android_botonesDelPanelTienenDescripcionConLaPalabra() {
+        mostrar(texto)
+        regla.runOnIdle { ortografia = EstadoOrtografia.Lista(erroresDePrueba(), completa = true, palabrasRevisadas = 7) }
+        regla.waitForIdle()
+        // Los dos errores de prueba ofrecen "pescado": hay dos botones con esa descripción.
+        regla.onAllNodesWithContentDescription("Reemplazar pescdo por pescado", useUnmergedTree = true).assertCountEquals(2)
+        regla.onAllNodesWithContentDescription("Ignorar pescdo", useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    @Test
+    fun K24_android_visorConservaSuEstadoAlAbrirYCerrarElEditor() {
+        var editando by mutableStateOf(false)
+        regla.setContent {
+            VisorDeTextoTheme {
+                ConmutadorEditorVisor(
+                    editando = editando,
+                    editor = { Text("EDITOR", modifier = Modifier.testTag("editor_falso")) },
+                    visor = {
+                        PantallaVisor(
+                            estado = EstadoVisor(sesionId = 1, indexadoCompleto = true, totalLineas = 0L),
+                            onAbrir = {},
+                            resolverSalto = { ResultadoSalto.Mensaje("") },
+                            obtenerLinea = { _, _ -> null },
+                            lineaEnCache = { _, _ -> null },
+                            prepararSalto = { _, _ -> },
+                        )
+                    },
+                )
+            }
+        }
+        regla.waitForIdle()
+        regla.onNode(hasSetTextAction()).performTextInput("123")
+        regla.onNode(hasSetTextAction()).assertTextContains("123")
+        regla.runOnIdle { editando = true }
+        regla.waitForIdle()
+        regla.onNodeWithTag("editor_falso").assertIsDisplayed()
+        regla.runOnIdle { editando = false }
+        regla.waitForIdle()
+        regla.onNode(hasSetTextAction()).assertTextContains("123")
     }
 }
