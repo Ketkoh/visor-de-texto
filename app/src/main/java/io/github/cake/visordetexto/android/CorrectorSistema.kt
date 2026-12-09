@@ -28,9 +28,9 @@ enum class MotivoSinCorrector { SIN_CORRECTOR, IDIOMA_NO_DISPONIBLE, ERROR }
 /** Resultado de revisar un texto con el corrector del sistema (K-25). */
 sealed interface ResultadoRevision {
     /**
-     * [completa] es false si se agotÃ³ el tiempo de espera o la revisiÃ³n se cortÃ³ a medias (tambiÃ©n
-     * si se alcanzÃ³ el tope de errores). [palabrasRevisadas] es la cantidad de palabras sobre las que
-     * el corrector respondiÃ³; sirve para distinguir "no marcÃ³ ninguna" de "no revisÃ³ nada".
+     * [completa] es false si se agotó el tiempo de espera o la revisión se cortó a medias (también
+     * si se alcanzó el tope de errores). [palabrasRevisadas] es la cantidad de palabras sobre las que
+     * el corrector respondió; sirve para distinguir "no marcó ninguna" de "no revisó nada".
      */
     data class Hecha(
         val errores: List<ErrorOrtografico>,
@@ -42,30 +42,30 @@ sealed interface ResultadoRevision {
 }
 
 private const val MENSAJE_SIN_CORRECTOR =
-    "No hay un corrector ortogrÃ¡fico activo en el sistema. ActÃ­valo en los ajustes de Android " +
-        "(Idioma y entrada > Corrector ortogrÃ¡fico; la ruta exacta varÃ­a segÃºn el fabricante)."
+    "No hay un corrector ortográfico activo en el sistema. Actívalo en los ajustes de Android " +
+        "(Idioma y entrada > Corrector ortográfico; la ruta exacta varía según el fabricante)."
 private const val MAX_SUGERENCIAS_PEDIDAS = 5
 
 /**
- * Envoltorio de [TextServicesManager] (K-25, RF-18). Usa solo el corrector ortogrÃ¡fico instalado en
+ * Envoltorio de [TextServicesManager] (K-25, RF-18). Usa solo el corrector ortográfico instalado en
  * el sistema; no incluye diccionarios propios ni pide permisos. No lanza excepciones al llamador
- * (salvo la cancelaciÃ³n de la corrutina, que se respeta).
+ * (salvo la cancelación de la corrutina, que se respeta).
  *
- * No llamar con runBlocking desde el hilo principal: en API 24-30 la sesiÃ³n se crea en el hilo
- * principal (su Handler necesita un Looper) y habrÃ­a un bloqueo.
+ * No llamar con runBlocking desde el hilo principal: en API 24-30 la sesión se crea en el hilo
+ * principal (su Handler necesita un Looper) y habría un bloqueo.
  */
 class CorrectorSistema(context: Context) {
 
     private val contexto = context.applicationContext
 
-    /** Respuesta pendiente: nÃºmero de secuencia del trozo pedido y su espera. */
+    /** Respuesta pendiente: número de secuencia del trozo pedido y su espera. */
     private class Espera(val secuencia: Int, val respuesta: CompletableDeferred<Array<SentenceSuggestionsInfo>?>)
 
     /**
      * Revisa [texto] en trozos, uno por uno, esperando [tiempoPorTrozoMs] por cada respuesta.
      * Con [idioma] null usa el idioma configurado en los ajustes del corrector; con un idioma
-     * explÃ­cito exige ese idioma. Si se agota la espera, devuelve lo reunido con `completa = false`.
-     * [alProgreso] se llama despuÃ©s de cada trozo con (hechos, total).
+     * explícito exige ese idioma. Si se agota la espera, devuelve lo reunido con `completa = false`.
+     * [alProgreso] se llama después de cada trozo con (hechos, total).
      */
     suspend fun revisar(
         texto: String,
@@ -86,18 +86,18 @@ class CorrectorSistema(context: Context) {
         val pendiente = AtomicReference<Espera?>(null)
         val oyente = object : SpellCheckerSession.SpellCheckerSessionListener {
             override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
-                // No se usa: solo se piden sugerencias por oraciÃ³n.
+                // No se usa: solo se piden sugerencias por oración.
             }
 
             override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
                 val espera = pendiente.get() ?: return
-                val arreglo = results?.let { arrayOf(*it) }
-                if (arreglo != null && !corresponde(arreglo, espera.secuencia)) return
-                espera.respuesta.complete(arreglo)
+                // Solo hay un trozo pedido a la vez (tras un tiempo agotado se corta el bucle), así que la
+                // respuesta se acepta aunque el corrector no conserve el número de secuencia.
+                espera.respuesta.complete(results?.let { arrayOf(*it) })
             }
         }
 
-        // En API 31+ los callbacks llegan a un ejecutor propio; en 24-30 al hilo que creÃ³ la sesiÃ³n.
+        // En API 31+ los callbacks llegan a un ejecutor propio; en 24-30 al hilo que creó la sesión.
         val ejecutor: ExecutorService? =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Executors.newSingleThreadExecutor() else null
 
@@ -165,21 +165,10 @@ class CorrectorSistema(context: Context) {
             try {
                 sesion?.close()
             } catch (e: Exception) {
-                // Nada que hacer si el sistema ya cerrÃ³ la sesiÃ³n.
+                // Nada que hacer si el sistema ya cerró la sesión.
             }
             ejecutor?.shutdown()
         }
-    }
-
-    /** True si la respuesta es del trozo con [secuencia] (o no trae informaciÃ³n para comprobarlo). */
-    private fun corresponde(respuestas: Array<SentenceSuggestionsInfo>, secuencia: Int): Boolean {
-        for (r in respuestas) {
-            if (r.suggestionsCount > 0) {
-                val info = r.getSuggestionsInfoAt(0) ?: continue
-                return info.sequence == secuencia
-            }
-        }
-        return true
     }
 
     @Suppress("DEPRECATION")
@@ -198,7 +187,7 @@ class CorrectorSistema(context: Context) {
             if (idioma != null) builder.setLocale(idioma)
             tsm.newSpellCheckerSession(builder.build(), ejecutor, oyente)
         } else {
-            // El constructor clÃ¡sico entrega los callbacks en el hilo que lo llama (debe tener Looper).
+            // El constructor clásico entrega los callbacks en el hilo que lo llama (debe tener Looper).
             tsm.newSpellCheckerSession(null, idioma, oyente, idioma == null)
         }
 
