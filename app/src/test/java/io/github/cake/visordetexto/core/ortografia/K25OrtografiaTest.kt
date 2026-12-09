@@ -248,7 +248,17 @@ class K25OrtografiaTest {
     fun K25_ignorarError_quitaSoloEse() {
         val errores = listOf(err(0, 2, "aa"), err(3, 5, "bb"), err(6, 8, "cc"))
         assertEquals(listOf(errores[0], errores[2]), ignorarError(errores, 1))
-        assertEquals(errores, ignorarError(errores, 9))
+        assertNull(ignorarError(errores, 9))
+        assertNull(ignorarError(errores, -1))
+    }
+
+    @Test
+    fun K25_alcanzoTope_conMenosYConMasDe500() {
+        val texto = "ab ".repeat(600)
+        val todos = (0 until 600).map { err(it * 3, it * 3 + 2, "ab") }
+        assertFalse(alcanzoTope(listOf(Trozo(0, texto) to todos.take(499))))
+        assertTrue(alcanzoTope(listOf(Trozo(0, texto) to todos)))
+        assertFalse(alcanzoTope(emptyList()))
     }
 
     private fun assertNotNull2(r: Reemplazo?): Reemplazo {

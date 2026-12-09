@@ -138,6 +138,12 @@ fun aplicarSugerencia(
     return Reemplazo(nuevo, restantes)
 }
 
-/** Quita de la lista el error en [indice]; si no existe, devuelve la lista igual. */
-fun ignorarError(errores: List<ErrorOrtografico>, indice: Int): List<ErrorOrtografico> =
-    errores.filterIndexed { i, _ -> i != indice }
+/** Quita de la lista el error en [indice]; devuelve null si el índice no es válido. */
+fun ignorarError(errores: List<ErrorOrtografico>, indice: Int): List<ErrorOrtografico>? {
+    if (indice !in errores.indices) return null
+    return errores.filterIndexed { i, _ -> i != indice }
+}
+
+/** True si, con lo revisado hasta ahora, ya se alcanzó [MAX_ERRORES] y no vale la pena seguir. */
+fun alcanzoTope(porTrozo: List<Pair<Trozo, List<ErrorOrtografico>>>): Boolean =
+    combinarErrores(porTrozo).size >= MAX_ERRORES
