@@ -43,6 +43,33 @@ fun borrarDestinoSaf(resolver: ContentResolver, destino: Uri) {
     }
 }
 
+/**
+ * Compara por identidad (st_dev, st_ino) si [a] y [b] son el mismo archivo. Abre ambas URI SOLO en modo
+ * "r" (nunca escribe) y cierra todo lo que abre. Devuelve null si no se puede comprobar (proveedor sin
+ * descriptores, sin fstat o con error); quien llama debe tratar null como "no se sabe" y no borrar nada.
+ * Es reducción de riesgo, no garantía.
+ */
+fun mismoArchivo(resolver: ContentResolver, a: Uri, b: Uri): Boolean? {
+    var pfdA: ParcelFileDescriptor? = null
+    var pfdB: ParcelFileDescriptor? = null
+    return try {
+        pfdA = resolver.openFileDescriptor(a, "r")
+        pfdB = resolver.openFileDescriptor(b, "r")
+        if (pfdA == null || pfdB == null) {
+            null
+        } else {
+            val x = Os.fstat(pfdA.fileDescriptor)
+            val y = Os.fstat(pfdB.fileDescriptor)
+            x.st_dev == y.st_dev && x.st_ino == y.st_ino
+        }
+    } catch (e: Exception) {
+        null
+    } finally {
+        cerrarSilencio(pfdA)
+        cerrarSilencio(pfdB)
+    }
+}
+
 /** El destino es el archivo original: se rechaza sin tocar nada (y sin borrar el destino). */
 class DestinoEsOrigenException : IOException("No se puede sobrescribir el archivo original")
 

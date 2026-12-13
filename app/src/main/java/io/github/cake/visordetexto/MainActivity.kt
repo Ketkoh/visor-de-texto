@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -60,6 +61,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -67,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +121,9 @@ import io.github.cake.visordetexto.ui.BarraBusqueda
 import io.github.cake.visordetexto.ui.ContenidoDocumento
 import io.github.cake.visordetexto.ui.ControlesNarrador
 import io.github.cake.visordetexto.ui.EntradaHerramienta
+import io.github.cake.visordetexto.ui.DialogoDescartarCambios
 import io.github.cake.visordetexto.ui.PanelMetadatos
+import io.github.cake.visordetexto.ui.PantallaEditor
 import io.github.cake.visordetexto.ui.RutaVista
 import io.github.cake.visordetexto.ui.entradasHerramientas
 import io.github.cake.visordetexto.ui.mimeDe
@@ -175,13 +180,20 @@ class MainActivity : ComponentActivity() {
     private lateinit var pdfVm: VisorPdfViewModel
     private lateinit var narradorVm: NarradorViewModel
     private lateinit var metadatosVm: MetadatosViewModel
+    private lateinit var edicionVm: EdicionViewModel
 
     /**
      * K-44: punto único de apertura (selector e intents). El enrutador decide si el archivo va al
      * visor de texto de siempre, al visor de PDF o a la vista de bloques.
      */
     private fun abrirDocumento(uri: Uri?) {
-        // Abrir otro archivo detiene la narración y cierra el panel de metadatos del anterior.
+        // K-24: con cambios sin guardar en el editor se pide confirmación antes de abrir otro archivo.
+        if (uri != null && edicionVm.hayCambios()) {
+            edicionVm.pedirConfirmacionAbrir(uri)
+            return
+        }
+        // Abrir otro archivo cierra el editor, detiene la narración y cierra el panel de metadatos del anterior.
+        edicionVm.cerrar()
         narradorVm.detener()
         metadatosVm.cerrar()
         documentoVm.abrir(
@@ -200,6 +212,7 @@ class MainActivity : ComponentActivity() {
         pdfVm = ViewModelProvider(this)[VisorPdfViewModel::class.java]
         narradorVm = ViewModelProvider(this)[NarradorViewModel::class.java]
         metadatosVm = ViewModelProvider(this)[MetadatosViewModel::class.java]
+        edicionVm = ViewModelProvider(this)[EdicionViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
         // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
@@ -241,6 +254,7 @@ class MainActivity : ComponentActivity() {
                         pdfVm = pdfVm,
                         narradorVm = narradorVm,
                         metadatosVm = metadatosVm,
+                        edicionVm = edicionVm,
                         onAbrirUri = ::abrirDocumento,
                         modoTema = modoTema,
                         onModoTemaCambio = { nuevo ->
@@ -294,6 +308,7 @@ private fun VisorApp(
     pdfVm: VisorPdfViewModel,
     narradorVm: NarradorViewModel,
     metadatosVm: MetadatosViewModel,
+    edicionVm: EdicionViewModel,
     onAbrirUri: (Uri) -> Unit,
     modoTema: ModoTema,
     onModoTemaCambio: (ModoTema) -> Unit,
@@ -369,6 +384,39 @@ private fun VisorApp(
             narradorVm.avisoMostrado()
         }
     }
+    // K-24 / K-25: editor mínimo con copia y revisión ortográfica.
+    val estadoEdicion by edicionVm.estado.collectAsState()
+    val estadoOrtografia by edicionVm.ortografia.collectAsState()
+    val mensajeEdicion by edicionVm.mensaje.collectAsState()
+    val abrirPendiente by edicionVm.abrirPendiente.collectAsState()
+    val guardando by edicionVm.guardando.collectAsState()
+    val alcanceEdicion = rememberCoroutineScope()
+    val guardarCopiaEditada = rememberLauncherForActivityResult(CrearDocumentoConMime()) { uri ->
+        if (uri != null) edicionVm.guardarCopia(uri) else edicionVm.cancelarGuardado()
+    }
+    LaunchedEffect(mensajeEdicion) {
+        mensajeEdicion?.let {
+            snackbar.showSnackbar(it)
+            edicionVm.mensajeMostrado()
+        }
+    }
+    LaunchedEffect(estadoEdicion) {
+        val e = estadoEdicion
+        if (e is EstadoEdicion.NoEditable) {
+            // El Snackbar va en otro alcance: cerrar() cambia el estado y cancelaría este efecto.
+            edicionVm.cerrar()
+            alcanceEdicion.launch { snackbar.showSnackbar(e.mensaje) }
+        }
+    }
+    abrirPendiente?.let { uriPendiente ->
+        DialogoDescartarCambios(
+            alDescartar = {
+                edicionVm.cerrar()
+                onAbrirUri(uriPendiente)
+            },
+            alSeguirEditando = edicionVm::cancelarAbrirPendiente,
+        )
+    }
     val rutaVista = when {
         estadoDoc is EstadoDocumento.Pdf -> RutaVista.PDF
         estadoDoc is EstadoDocumento.Listo -> RutaVista.BLOQUES
@@ -403,6 +451,10 @@ private fun VisorApp(
                         documentoVm.deshacerReparacion()
                     }
                     EntradaHerramienta.METADATOS -> actual?.let { metadatosVm.abrir(it) }
+                    EntradaHerramienta.EDITAR -> actual?.let {
+                        narradorVm.detener()
+                        edicionVm.abrir(it)
+                    }
                 }
             }
         }
@@ -473,6 +525,38 @@ private fun VisorApp(
         PanelAnalisis(resultadoAnalisis) { panelAnalisisVisible = false }
     }
     Box(modifier = modifier.fillMaxSize()) {
+    val editando = estadoEdicion as? EstadoEdicion.Editando
+    ConmutadorEditorVisor(
+        editando = editando != null,
+        editor = {
+        if (editando != null) key(editando.uri) {
+        PantallaEditor(
+            nombre = editando.nombre,
+            avisos = editando.avisos,
+            textoInicial = edicionVm.textoActual,
+            ortografia = estadoOrtografia,
+            reemplazos = edicionVm.reemplazos,
+            hayCambios = edicionVm::hayCambios,
+            alCambiarTexto = edicionVm::textoCambiado,
+            alGuardarCopia = {
+                // La copia se serializa ANTES del selector: si el texto se rechaza no se crea ningún archivo.
+                if (edicionVm.pedirGuardado()) {
+                    guardarCopiaEditada.launch(
+                        mimeDe(editando.formato) to nombreConSufijo(editando.nombre, editando.formato, "_editado"),
+                    )
+                }
+            },
+            alRevisarOrtografia = edicionVm::revisarOrtografia,
+            alAplicarSugerencia = edicionVm::aplicarSugerencia,
+            alIgnorar = edicionVm::ignorar,
+            alCerrarOrtografia = edicionVm::cerrarOrtografia,
+            alCerrar = edicionVm::cerrar,
+            guardando = guardando,
+            alReemplazoRechazado = edicionVm::reemplazoRechazado,
+        )
+        }
+        },
+        visor = {
     PantallaVisor(
         contenidoAlterno = contenidoAlterno,
         menuConvertir = menuConvertir,
@@ -495,8 +579,22 @@ private fun VisorApp(
         onCancelarBusqueda = visor::cancelarBusqueda,
         onReiniciarBusqueda = visor::reiniciarBusqueda,
     )
+        },
+    )
+    if (estadoEdicion is EstadoEdicion.Cargando) {
+        CircularProgressIndicator(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .semantics { contentDescription = "Cargando el editor" },
+        )
+    }
     // Controles del narrador sobre el Snackbar; solo se dibujan mientras el estado no es Inactivo ni Listo.
-    Column(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .then(if (editando != null) Modifier.imePadding() else Modifier),
+    ) {
         ControlesNarrador(
             estado = estadoNarrador,
             alPausar = narradorVm::pausar,
@@ -507,6 +605,25 @@ private fun VisorApp(
         )
         SnackbarHost(hostState = snackbar)
     }
+    }
+}
+
+/**
+ * Alterna entre el editor y el visor. El visor vive dentro de un SaveableStateProvider: al abrir el
+ * editor su estado local (búsqueda y su consulta, último resultado desplazado, desplazamiento del texto,
+ * paneles de Información y Ajustes) se guarda y se restaura al volver, en vez de perderse.
+ */
+@Composable
+internal fun ConmutadorEditorVisor(
+    editando: Boolean,
+    editor: @Composable () -> Unit,
+    visor: @Composable () -> Unit,
+) {
+    val almacen = rememberSaveableStateHolder()
+    if (editando) {
+        editor()
+    } else {
+        almacen.SaveableStateProvider("visor") { visor() }
     }
 }
 
