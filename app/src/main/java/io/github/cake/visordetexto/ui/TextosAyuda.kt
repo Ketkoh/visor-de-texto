@@ -53,16 +53,17 @@ object TextosAyuda {
             "Esto reduce el riesgo de revelar información personal, pero no lo elimina. " +
             "Límites conocidos: la copia no quita comentarios, cambios con autor, miniaturas ni los datos de las imágenes, y solo avisa de que existen. " +
             "En un PDF con varias secciones de información, se muestra la última que aparece. " +
-            "En los demás formatos los metadatos solo se pueden ver.",
+            "En PDF y RTF los metadatos solo se pueden ver; no se puede guardar una copia sin ellos.",
     )
 
     val REPARAR = Ayuda(
         titulo = "Reparar caracteres",
         corto = "Corrige letras mal codificadas, como \"Ã©\" en lugar de \"é\".",
         detalle = "Cuando un texto se lee con una codificación equivocada, aparecen símbolos extraños en lugar de tildes y eñes. " +
-            "Esta herramienta detecta esos patrones y muestra el texto corregido." +
+            "Esta herramienta detecta esos patrones y muestra el texto corregido. " +
             "Solo actúa sobre texto: archivos TXT y documentos que se muestran con formato. " +
-            "Se conserva un único original para poder deshacer la reparación, y el archivo original del disco nunca se modifica. " +
+            "En un TXT se guarda una copia reparada como archivo nuevo. " +
+            "En los demás documentos se corrige lo que se ve en pantalla y se puede deshacer, y para guardar esa versión se usa Convertir; en ningún caso se modifica el archivo original. " +
             "Límites conocidos: no repara fragmentos pegados a un carácter ya correcto, y usa una lista de alfabetos conocidos para no dañar textos válidos, como los del alemán o el francés. " +
             "Reparar no vuelve a ejecutar el análisis de riesgo. " +
             "Conviene revisar el resultado antes de guardarlo.",
