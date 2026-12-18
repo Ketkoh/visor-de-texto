@@ -34,7 +34,8 @@ data class ResultadoAgregar(val lista: List<Reciente>, val expulsados: List<Reci
  */
 fun agregar(lista: List<Reciente>, nuevo: Reciente): ResultadoAgregar {
     val anterior = lista.firstOrNull { it.uri == nuevo.uri }
-    val primero = if (nuevo.posicion == 0L && anterior != null) nuevo.copy(posicion = anterior.posicion) else nuevo
+    val posicion = if (nuevo.posicion == 0L && anterior != null) anterior.posicion else nuevo.posicion
+    val primero = nuevo.copy(posicion = posicion.coerceAtLeast(0L))
     val completa = listOf(primero) + lista.filter { it.uri != nuevo.uri }
     return ResultadoAgregar(completa.take(MAX_RECIENTES), completa.drop(MAX_RECIENTES))
 }
@@ -44,7 +45,7 @@ fun quitar(lista: List<Reciente>, uri: String): List<Reciente> = lista.filter { 
 
 /** Cambia la posición de la entrada con ese [uri]. No cambia el orden; si no existe, no hace nada. */
 fun actualizarPosicion(lista: List<Reciente>, uri: String, posicion: Long): List<Reciente> =
-    lista.map { if (it.uri == uri) it.copy(posicion = posicion) else it }
+    lista.map { if (it.uri == uri) it.copy(posicion = posicion.coerceAtLeast(0L)) else it }
 
 private const val NULO = "\\0"
 

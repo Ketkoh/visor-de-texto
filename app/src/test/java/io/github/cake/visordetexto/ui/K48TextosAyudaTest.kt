@@ -62,6 +62,27 @@ class K48TextosAyudaTest {
     }
 
     @Test
+    fun K48_ayuda_temasNuevosDeTemasYRecientes() {
+        val t = TextosAyuda.de(TemaAyuda.TEMAS_Y_FUENTES).detalle
+        for (s in listOf("Sistema", "Café", "Claro", "Oscuro", "Negro", "Sans", "Serif", "Monoespaciada", "Atkinson Hyperlegible", "Braille Institute", "SIL OFL 1.1")) {
+            assertTrue(s, t.contains(s))
+        }
+        assertTrue(t.contains("No hay una fuente comprobada como la mejor"))
+        val r = TextosAyuda.de(TemaAyuda.RECIENTES).detalle
+        for (s in listOf("nombre", "posición de lectura", "solo en el dispositivo", "Puedes quitar", "se borra")) assertTrue(s, r.contains(s))
+    }
+
+    @Test
+    fun K48_ayuda_textosVerificadosContraElCodigo() {
+        assertTrue(TextosAyuda.GUARDAR_PDF.detalle.contains("Las imágenes no se incluyen: en su lugar aparece una marca con su texto alternativo."))
+        assertTrue(TextosAyuda.ORTOGRAFIA.detalle.contains("Si el corrector no marca nada, el panel indica cuántas palabras revisó; si marca errores, indica cuántos."))
+        assertTrue(TextosAyuda.REPARAR.detalle.contains("el archivo se lee como UTF-8"))
+        assertTrue(TextosAyuda.REPARAR.detalle.contains("bloques de caracteres plausibles"))
+        assertTrue(TextosAyuda.PRIVACIDAD.detalle.contains("permiso de lectura persistente"))
+        assertTrue(TextosAyuda.NARRADOR.detalle.contains("en un TXT las líneas de más de 4096 caracteres se leen cortadas"))
+    }
+
+    @Test
     fun K48_ayuda_mensajeGuardadoBasicoYDetallado() {
         assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", "Aviso.", false))
         assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", null, true))

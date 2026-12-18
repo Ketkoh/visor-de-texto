@@ -82,6 +82,12 @@ class K48ListaRecientesTest {
     }
 
     @Test
+    fun K48_recientes_posicionNegativaSeLlevaACero() {
+        assertEquals(0L, agregar(emptyList(), r(1, pos = -5)).lista[0].posicion)
+        assertEquals(0L, actualizarPosicion(listOf(r(1, pos = 4)), "content://x/1", -9)[0].posicion)
+    }
+
+    @Test
     fun K48_recientes_nuloOVacioDaListaVacia() {
         assertTrue(deserializar(null).isEmpty())
         assertTrue(deserializar("").isEmpty())

@@ -25,7 +25,7 @@ class K48DisponibilidadHerramientasTest {
     fun K48_disponibilidad_ordenFijoParaTodasLasCombinaciones() {
         val esperado = listOf(
             Herramienta.CONVERTIR, Herramienta.GUARDAR_PDF, Herramienta.REPARAR,
-            Herramienta.METADATOS, Herramienta.EDITAR, Herramienta.INFORMACION,
+            Herramienta.METADATOS, Herramienta.EDITAR, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA,
         )
         for (ruta in RutaVista.values()) for (f in listOf<FormatoDocumento?>(null) + FormatoDocumento.values()) {
             val sinDeshacer = estadoHerramientas(ruta, f, false, null).map { it.herramienta }
@@ -52,7 +52,7 @@ class K48DisponibilidadHerramientasTest {
         assertEquals(
             setOf(
                 Herramienta.CONVERTIR, Herramienta.GUARDAR_PDF, Herramienta.REPARAR,
-                Herramienta.METADATOS, Herramienta.INFORMACION,
+                Herramienta.METADATOS, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA,
             ),
             disponibles(m),
         )
@@ -69,8 +69,11 @@ class K48DisponibilidadHerramientasTest {
     @Test
     fun K48_disponibilidad_txtEnTextoReparaYEdita() {
         val m = estado(RutaVista.TEXTO, FormatoDocumento.TXT)
-        assertEquals(setOf(Herramienta.REPARAR, Herramienta.EDITAR, Herramienta.INFORMACION), disponibles(m))
-        assertEquals("Este formato no guarda metadatos.", m.getValue(Herramienta.METADATOS).motivo)
+        assertEquals(
+            setOf(Herramienta.REPARAR, Herramienta.EDITAR, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA),
+            disponibles(m),
+        )
+        assertEquals("Este formato no admite lectura de metadatos.", m.getValue(Herramienta.METADATOS).motivo)
         assertFalse(m.getValue(Herramienta.CONVERTIR).disponible)
     }
 
@@ -78,7 +81,10 @@ class K48DisponibilidadHerramientasTest {
     fun K48_disponibilidad_mdEnBloquesConvierteYEdita() {
         val m = estado(RutaVista.BLOQUES, FormatoDocumento.MD)
         assertEquals(
-            setOf(Herramienta.CONVERTIR, Herramienta.REPARAR, Herramienta.EDITAR, Herramienta.INFORMACION),
+            setOf(
+                Herramienta.CONVERTIR, Herramienta.REPARAR, Herramienta.EDITAR, Herramienta.INFORMACION,
+                Herramienta.LEER_EN_VOZ_ALTA,
+            ),
             disponibles(m),
         )
         assertFalse(m.getValue(Herramienta.GUARDAR_PDF).disponible)
@@ -135,9 +141,37 @@ class K48DisponibilidadHerramientasTest {
     }
 
     @Test
+    fun K48_disponibilidad_leerEnVozAltaSoloBloquesOTxtEnTexto() {
+        for (ruta in RutaVista.values()) for (f in listOf<FormatoDocumento?>(null) + FormatoDocumento.values()) {
+            val esperado = ruta == RutaVista.BLOQUES || (ruta == RutaVista.TEXTO && f == FormatoDocumento.TXT)
+            val e = estadoHerramientas(ruta, f, false, null).last()
+            if (ruta == RutaVista.OTRA && f == null) continue
+            assertEquals("$ruta $f", Herramienta.LEER_EN_VOZ_ALTA, e.herramienta)
+            assertEquals("$ruta $f", esperado, e.disponible)
+        }
+        assertEquals(
+            "La lectura en voz alta no está disponible para PDF.",
+            estado(RutaVista.PDF, FormatoDocumento.PDF).getValue(Herramienta.LEER_EN_VOZ_ALTA).motivo,
+        )
+        assertEquals(
+            "Abre un archivo de texto o un documento.",
+            estado(RutaVista.TEXTO, FormatoDocumento.MD).getValue(Herramienta.LEER_EN_VOZ_ALTA).motivo,
+        )
+    }
+
+    @Test
+    fun K48_disponibilidad_guardarPdfSegunOpcionesDeConversion() {
+        for (f in FormatoDocumento.values()) {
+            val esperado = FormatoDocumento.PDF in io.github.cake.visordetexto.core.documento.opcionesConversion(f)
+            assertEquals("$f", esperado, estado(RutaVista.BLOQUES, f).getValue(Herramienta.GUARDAR_PDF).disponible)
+            assertFalse("$f", estado(RutaVista.TEXTO, f).getValue(Herramienta.GUARDAR_PDF).disponible)
+        }
+    }
+
+    @Test
     fun K48_disponibilidad_sinArchivoTodoNoDisponibleConMismoMotivo() {
         val lista = estadoHerramientas(RutaVista.OTRA, null, false, null)
-        assertEquals(6, lista.size)
+        assertEquals(7, lista.size)
         for (e in lista) {
             assertFalse(e.herramienta.toString(), e.disponible)
             assertEquals("Abre un archivo primero.", e.motivo)

@@ -19,6 +19,8 @@ enum class TemaAyuda {
     GUARDAR_PDF,
     PRIVACIDAD,
     INFORMACION_DETALLADA,
+    TEMAS_Y_FUENTES,
+    RECIENTES,
 }
 
 object TextosAyuda {
@@ -60,13 +62,12 @@ object TextosAyuda {
         titulo = "Reparar caracteres",
         corto = "Corrige letras mal codificadas, como \"Ã©\" en lugar de \"é\".",
         detalle = "Cuando un texto se lee con una codificación equivocada, aparecen símbolos extraños en lugar de tildes y eñes. " +
-            "Esta herramienta detecta esos patrones y muestra el texto corregido. " +
-            "Solo actúa sobre texto: archivos TXT y documentos que se muestran con formato. " +
+            "Esta herramienta detecta esos patrones y muestra el texto corregido, solo en archivos TXT y documentos que se muestran con formato. " +
             "En un TXT se guarda una copia reparada como archivo nuevo. " +
+            "En un TXT, el archivo se lee como UTF-8: si estaba en otra codificación, algunos caracteres pueden perderse en la copia reparada. " +
             "En los demás documentos se corrige lo que se ve en pantalla y se puede deshacer, y para guardar esa versión se usa Convertir; en ningún caso se modifica el archivo original. " +
-            "Límites conocidos: no repara fragmentos pegados a un carácter ya correcto, y usa una lista de alfabetos conocidos para no dañar textos válidos, como los del alemán o el francés. " +
-            "Reparar no vuelve a ejecutar el análisis de riesgo. " +
-            "Conviene revisar el resultado antes de guardarlo.",
+            "Límites conocidos: no repara fragmentos pegados a un carácter ya correcto, y solo corrige una secuencia si el resultado cae en bloques de caracteres plausibles; es un criterio conservador y no infalible. " +
+            "Reparar no vuelve a ejecutar el análisis de riesgo, y conviene revisar el resultado antes de guardarlo.",
     )
 
     val NARRADOR = Ayuda(
@@ -75,7 +76,7 @@ object TextosAyuda {
         detalle = "La lectura en voz alta usa el motor de voz que ya está instalado en el dispositivo; la aplicación no incluye voces propias. " +
             "El texto se divide en fragmentos y se lee en orden, con pausa, reanudación y velocidad ajustable. " +
             "La aplicación no tiene permiso de Internet; cómo trabaja el motor de voz depende del sistema y de cómo esté configurado. " +
-            "Límites conocidos: en un TXT muy grande puede tardar en empezar a hablar, y las líneas de más de 4096 caracteres se leen cortadas. " +
+            "Límites conocidos: en un TXT muy grande puede tardar en empezar a hablar, y en un TXT las líneas de más de 4096 caracteres se leen cortadas. " +
             "Si el motor no tiene el idioma del texto, usa el idioma que tenga por defecto y se avisa. " +
             "La lectura no está disponible en los archivos PDF.",
     )
@@ -96,7 +97,7 @@ object TextosAyuda {
         corto = "Marca posibles errores de escritura usando el corrector del sistema.",
         detalle = "La revisión usa el corrector ortográfico del sistema, no uno propio de la aplicación. " +
             "Los resultados dependen de los diccionarios instalados y del idioma configurado en el dispositivo. " +
-            "El panel indica cuántas palabras revisó el corrector y cuántos posibles errores marcó. " +
+            "Si el corrector no marca nada, el panel indica cuántas palabras revisó; si marca errores, indica cuántos. " +
             "Un resultado sin errores solo significa que el corrector no marcó nada, no que el texto esté libre de faltas. " +
             "Si el corrector no tiene diccionarios, puede dar por buenas todas las palabras o no revisar ninguna. " +
             "Cuando la revisión no cubre todo el texto, el panel lo indica.",
@@ -117,7 +118,8 @@ object TextosAyuda {
         corto = "Crea un PDF a partir de un documento de Word o LibreOffice, sin reproducir su diseño exacto.",
         detalle = "Esta opción está disponible para documentos DOCX y ODT. " +
             "La conversión a PDF conserva el texto y el formato básico, como títulos, negrita, cursiva, listas y tablas simples. " +
-            "No reproduce fielmente el diseño original: las fuentes, los márgenes, las imágenes y las posiciones pueden cambiar. " +
+            "No reproduce fielmente el diseño original. " +
+            "Las imágenes no se incluyen: en su lugar aparece una marca con su texto alternativo. Las fuentes, los márgenes y las posiciones también pueden cambiar. " +
             "Por eso la aplicación muestra un aviso antes de abrir el selector de guardado. " +
             "El documento original no se modifica, y el PDF se crea como un archivo nuevo.",
     )
@@ -128,7 +130,7 @@ object TextosAyuda {
         detalle = "La aplicación no declara permiso de Internet, por lo que no envía ni recibe datos por sí misma. " +
             "Tampoco declara permisos de almacenamiento: solo accede a los archivos que eliges con el selector del sistema. " +
             "Por eso, al guardar una copia aparece ese selector: es el sistema quien te deja elegir dónde crear el archivo nuevo y quien concede el acceso a ese único destino. " +
-            "La lista de archivos recientes recuerda solo los archivos que abriste con el selector, y puedes quitarlos de la lista. " +
+            "La lista de archivos recientes recuerda solo los archivos para los que el sistema concede un permiso de lectura persistente, y puedes quitarlos de la lista. " +
             "Estas medidas reducen el riesgo para tu información, pero no reemplazan los cuidados normales al abrir archivos de origen desconocido. " +
             "La aplicación es de código abierto, de modo que su comportamiento se puede revisar.",
     )
@@ -143,6 +145,27 @@ object TextosAyuda {
             "La preferencia se guarda en el dispositivo y puede cambiarse en cualquier momento.",
     )
 
+    val TEMAS_Y_FUENTES = Ayuda(
+        titulo = "Temas y fuentes",
+        corto = "Cambia los colores de la aplicación y la fuente de lectura.",
+        detalle = "La aplicación ofrece 5 temas: Sistema, Café, Claro, Oscuro y Negro. " +
+            "La fuente de lectura puede ser Sans, Serif, Monoespaciada o Atkinson Hyperlegible. " +
+            "Atkinson Hyperlegible fue diseñada por el Braille Institute para distinguir letras parecidas (I, l, 1; O, 0). " +
+            "Se distribuye con licencia SIL OFL 1.1. " +
+            "No hay una fuente comprobada como la mejor para todas las personas, y el tamaño, el interlineado y el contraste suelen influir más. " +
+            "Conviene probar las combinaciones y quedarse con la que resulte más cómoda.",
+    )
+
+    val RECIENTES = Ayuda(
+        titulo = "Archivos recientes",
+        corto = "Recuerda los últimos archivos que abriste para volver a ellos y seguir donde te quedaste.",
+        detalle = "Para cada archivo reciente se guarda el nombre, la posición de lectura y el acceso al archivo que concede el sistema. " +
+            "Esa información se guarda solo en el dispositivo; el contenido del archivo no se copia. " +
+            "La lista conserva como máximo 10 archivos y descarta el más antiguo cuando se llena. " +
+            "Puedes quitar un archivo de la lista, y con ello la aplicación libera el acceso que el sistema le había dado. " +
+            "Si un archivo se mueve o se borra, normalmente el sistema retira el acceso y desaparece de la lista; si sigue apareciendo y no se abre, quítalo a mano.",
+    )
+
     /** Todos los temas, en el orden del enum [TemaAyuda]. */
     val todos: Map<TemaAyuda, Ayuda> = linkedMapOf(
         TemaAyuda.ANALISIS to ANALISIS,
@@ -155,6 +178,8 @@ object TextosAyuda {
         TemaAyuda.GUARDAR_PDF to GUARDAR_PDF,
         TemaAyuda.PRIVACIDAD to PRIVACIDAD,
         TemaAyuda.INFORMACION_DETALLADA to INFORMACION_DETALLADA,
+        TemaAyuda.TEMAS_Y_FUENTES to TEMAS_Y_FUENTES,
+        TemaAyuda.RECIENTES to RECIENTES,
     )
 
     /** Ayuda del [tema]. */

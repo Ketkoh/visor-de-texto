@@ -19,6 +19,7 @@ enum class Herramienta(val etiqueta: String) {
     METADATOS("Metadatos"),
     EDITAR("Editar"),
     INFORMACION("Información del archivo"),
+    LEER_EN_VOZ_ALTA("Leer en voz alta"),
 }
 
 /**
@@ -35,8 +36,8 @@ private fun no(h: Herramienta, motivo: String) = EstadoHerramienta(h, false, mot
 
 /**
  * Estado de las herramientas para el archivo abierto, siempre en este orden: CONVERTIR, GUARDAR_PDF,
- * REPARAR (o DESHACER_REPARACION si [hayOriginalReparado] y la ruta es BLOQUES), METADATOS, EDITAR e
- * INFORMACION. Ninguna se oculta; solo se sustituye REPARAR por DESHACER_REPARACION.
+ * REPARAR (o DESHACER_REPARACION si [hayOriginalReparado] y la ruta es BLOQUES), METADATOS, EDITAR,
+ * INFORMACION y LEER_EN_VOZ_ALTA (al final, porque va en la barra inferior). Ninguna se oculta; solo se sustituye REPARAR por DESHACER_REPARACION.
  *
  * Sin archivo ([formato] nulo y ruta OTRA) todas quedan no disponibles con "Abre un archivo primero.".
  *
@@ -54,7 +55,7 @@ fun estadoHerramientas(
     if (sinArchivo) {
         return listOf(
             Herramienta.CONVERTIR, Herramienta.GUARDAR_PDF, hReparar, Herramienta.METADATOS,
-            Herramienta.EDITAR, Herramienta.INFORMACION,
+            Herramienta.EDITAR, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA,
         ).map { no(it, MOTIVO_SIN_ARCHIVO) }
     }
     return listOf(
@@ -64,6 +65,7 @@ fun estadoHerramientas(
         metadatos(formato),
         editar(ruta, formato, tamanoBytes),
         ok(Herramienta.INFORMACION),
+        leerEnVozAlta(ruta, formato),
     )
 }
 
@@ -84,7 +86,7 @@ private fun convertir(ruta: RutaVista, formato: FormatoDocumento?): EstadoHerram
 private fun guardarPdf(ruta: RutaVista, formato: FormatoDocumento?): EstadoHerramienta {
     val h = Herramienta.GUARDAR_PDF
     return when {
-        formato != FormatoDocumento.DOCX && formato != FormatoDocumento.ODT ->
+        formato == null || FormatoDocumento.PDF !in opcionesConversion(formato) ->
             no(h, "Solo los documentos de Word y LibreOffice se pueden guardar como PDF.")
         ruta != RutaVista.BLOQUES -> no(h, "Este documento no se muestra con formato, así que no se puede guardar como PDF.")
         else -> ok(h)
@@ -101,9 +103,18 @@ private fun reparar(ruta: RutaVista, formato: FormatoDocumento?): EstadoHerramie
     }
 }
 
+private fun leerEnVozAlta(ruta: RutaVista, formato: FormatoDocumento?): EstadoHerramienta {
+    val h = Herramienta.LEER_EN_VOZ_ALTA
+    return when {
+        ruta == RutaVista.BLOQUES || (ruta == RutaVista.TEXTO && formato == FormatoDocumento.TXT) -> ok(h)
+        ruta == RutaVista.PDF -> no(h, "La lectura en voz alta no está disponible para PDF.")
+        else -> no(h, "Abre un archivo de texto o un documento.")
+    }
+}
+
 private fun metadatos(formato: FormatoDocumento?): EstadoHerramienta {
     val h = Herramienta.METADATOS
-    return if (formato != null && formato in FORMATOS_CON_METADATOS) ok(h) else no(h, "Este formato no guarda metadatos.")
+    return if (formato != null && formato in FORMATOS_CON_METADATOS) ok(h) else no(h, "Este formato no admite lectura de metadatos.")
 }
 
 private fun editar(ruta: RutaVista, formato: FormatoDocumento?, tamanoBytes: Long?): EstadoHerramienta {

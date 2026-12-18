@@ -46,6 +46,20 @@ class K48RecientesTest {
     }
 
     @Test
+    fun K48_android_cargarNoBorraYLimpiarConPermisosVaciosTampoco() {
+        val resolver = contexto.contentResolver
+        org.junit.Assume.assumeTrue(resolver.persistedUriPermissions.isEmpty())
+        val prefs = contexto.getSharedPreferences("recientes", Context.MODE_PRIVATE)
+        val guardado = "content://sin.permiso/1\tnombre\tTXT\t1\t0"
+        prefs.edit().putString("lista", guardado).commit()
+        val repo = RepositorioRecientes(contexto)
+        assertTrue(repo.cargar().isEmpty())
+        assertEquals(guardado, prefs.getString("lista", null))
+        repo.limpiarSinPermiso(resolver)
+        assertEquals(guardado, prefs.getString("lista", null))
+    }
+
+    @Test
     fun K48_android_preferenciasInterfazPersisten() {
         assertFalse(PreferenciasInterfaz(contexto).informacionDetallada)
         PreferenciasInterfaz(contexto).informacionDetallada = true
