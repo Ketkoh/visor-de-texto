@@ -26,6 +26,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.cake.visordetexto.R
@@ -74,7 +79,14 @@ fun PanelAjustesLectura(
     onCerrar: () -> Unit,
     tema: Tema = Tema.SISTEMA,
     onTema: (Tema) -> Unit = {},
+    // K-ola5: preferencias de la interfaz (PreferenciasInterfaz); con null no se muestran.
+    numerosLineaTxt: Boolean? = null,
+    onNumerosLineaTxt: (Boolean) -> Unit = {},
+    informacionDetallada: Boolean? = null,
+    onInformacionDetallada: (Boolean) -> Unit = {},
 ) {
+    var ayuda by rememberSaveable { mutableStateOf<TemaAyuda?>(null) }
+    ayuda?.let { t -> DialogoAyuda(TextosAyuda.de(t)) { ayuda = null } }
     AlertDialog(
         onDismissRequest = onCerrar,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -120,9 +132,41 @@ fun PanelAjustesLectura(
                 ControlFuente(
                     fuente = ajustes.fuente,
                     onFuente = { f -> onCambio { it.copy(fuente = f) } },
+                    alAyuda = { ayuda = TemaAyuda.TEMAS_Y_FUENTES },
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 ControlTema(tema = tema, onTema = onTema)
+                if (numerosLineaTxt != null || informacionDetallada != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .height(1.dp)
+                            .background(MaterialTheme.colorScheme.outline),
+                    )
+                }
+                if (numerosLineaTxt != null) {
+                    ControlInterruptor(
+                        etiqueta = "Números de línea en TXT",
+                        activo = numerosLineaTxt,
+                        onCambio = onNumerosLineaTxt,
+                        modifier = Modifier.testTag("interruptor_numeros_txt"),
+                    )
+                }
+                if (informacionDetallada != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ControlInterruptor(
+                            etiqueta = "Información detallada",
+                            activo = informacionDetallada,
+                            onCambio = onInformacionDetallada,
+                            modifier = Modifier.weight(1f).testTag("interruptor_informacion_detallada"),
+                        )
+                        BotonAyuda(
+                            etiqueta = "Información detallada",
+                            alPulsar = { ayuda = TemaAyuda.INFORMACION_DETALLADA },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -173,9 +217,14 @@ private fun ControlDeslizante(
 
 /** Toda la fila es el control (área táctil amplia y un solo elemento para TalkBack); el Switch solo muestra el estado. */
 @Composable
-private fun ControlInterruptor(etiqueta: String, activo: Boolean, onCambio: (Boolean) -> Unit) {
+private fun ControlInterruptor(
+    etiqueta: String,
+    activo: Boolean,
+    onCambio: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .toggleable(value = activo, role = Role.Switch, onValueChange = onCambio)
             .padding(vertical = 8.dp),
@@ -227,12 +276,15 @@ private fun ControlTema(tema: Tema, onTema: (Tema) -> Unit) {
  * nombre en un solo elemento de accesibilidad (rol de opción y estado seleccionado).
  */
 @Composable
-private fun ControlFuente(fuente: FuenteLectura, onFuente: (FuenteLectura) -> Unit) {
-    Text(
-        text = "Fuente",
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(bottom = 4.dp),
-    )
+private fun ControlFuente(fuente: FuenteLectura, onFuente: (FuenteLectura) -> Unit, alAyuda: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Fuente",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f),
+        )
+        BotonAyuda(etiqueta = TextosAyuda.TEMAS_Y_FUENTES.titulo, alPulsar = alAyuda)
+    }
     Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
         for (opcion in FuenteLectura.entries) {
             val familia = familiaDe(opcion)
@@ -269,11 +321,13 @@ private fun OpcionRadio(
         Column(modifier = Modifier.padding(vertical = 4.dp)) {
             Text(text = etiqueta, style = MaterialTheme.typography.bodyLarge, fontFamily = familia)
             if (muestra != null) {
+                // K-ola5: la muestra no se lee (TalkBack la deletrearía); la opción se anuncia solo por su nombre.
                 Text(
                     text = muestra,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = familia,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics { testTag = "muestra_fuente" },
                 )
             }
         }

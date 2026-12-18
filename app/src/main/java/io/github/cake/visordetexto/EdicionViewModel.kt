@@ -13,6 +13,7 @@ import io.github.cake.visordetexto.android.borrarDestinoSaf
 import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.android.mismoArchivo
 import io.github.cake.visordetexto.ui.AccionDestino
+import io.github.cake.visordetexto.ui.TextosAyuda
 import io.github.cake.visordetexto.ui.debeBorrarseDestino
 import io.github.cake.visordetexto.ui.decidirDestino
 import io.github.cake.visordetexto.core.analisis.muestraSegura
@@ -132,6 +133,10 @@ class EdicionViewModel(application: Application) : AndroidViewModel(application)
     private var trabajoApertura: Job? = null
     private var trabajoGuardado: Job? = null
     private var trabajoOrtografia: Job? = null
+
+    /** K-ola5: nivel de los mensajes de guardado (ver DocumentoViewModel.informacionDetallada). */
+    @Volatile
+    var informacionDetallada: Boolean = false
 
     fun mensajeMostrado() {
         _mensaje.value = null
@@ -320,8 +325,7 @@ class EdicionViewModel(application: Application) : AndroidViewModel(application)
         }
         val nombre = MetadatosArchivo.consultar(resolver, destino).nombre
             ?: destino.lastPathSegment ?: "copia"
-        val base = "Copia guardada: ${muestraSegura(nombre, 80)}"
-        return (if (copia.aviso != null) "$base. ${copia.aviso}" else base) to true
+        return TextosAyuda.mensajeGuardado(muestraSegura(nombre, 80), copia.aviso, informacionDetallada) to true
     }
     /** Vuelve a [EstadoEdicion.Inactivo]. Cancela la apertura y la revisión; un guardado ya iniciado termina. */
     fun cerrar() {

@@ -13,6 +13,7 @@ import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.android.generarPdf
 import io.github.cake.visordetexto.core.reparacion.ReparadorMojibake
+import io.github.cake.visordetexto.ui.TextosAyuda
 import io.github.cake.visordetexto.ui.nombreConSufijo
 import io.github.cake.visordetexto.core.analisis.Analizador
 import io.github.cake.visordetexto.core.analisis.ResultadoAnalisis
@@ -136,6 +137,13 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     private var trabajoAnalisis: Job? = null
     private var trabajoApertura: Job? = null
     private var trabajoGuardado: Job? = null
+
+    /**
+     * K-ola5: nivel de los mensajes de guardado. `false` = "Guardado como X"; `true` = con sus avisos.
+     * Lo fija la interfaz según la preferencia "Información detallada"; no cambia lo que se escribe.
+     */
+    @Volatile
+    var informacionDetallada: Boolean = false
 
     fun mensajeMostrado() {
         _mensaje.value = null
@@ -441,7 +449,8 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             return "No se pudo guardar el archivo reparado"
         }
         val nombre = MetadatosArchivo.consultar(resolver, destino).nombre ?: sugerido
-        return "Guardado: $nombre ($cantidad fragmentos reparados)"
+        val aviso = if (cantidad == 1) "Se reparó 1 fragmento." else "Se repararon $cantidad fragmentos."
+        return TextosAyuda.mensajeGuardado(nombre, aviso, informacionDetallada)
     }
 
     /**
@@ -514,7 +523,8 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             return (e as? FalloGuardado)?.mensaje ?: "No se pudo guardar el archivo"
         }
         val nombre = MetadatosArchivo.consultar(resolver, destino).nombre ?: sugerido
-        return "Guardado: $nombre" + if (conAvisos) " (con avisos)" else ""
+        val aviso = if (conAvisos) "Con avisos: parte del contenido se simplificó al convertir." else null
+        return TextosAyuda.mensajeGuardado(nombre, aviso, informacionDetallada)
     }
 
     /** Borra el archivo de destino a medias, si el proveedor lo permite; si no, se ignora. */

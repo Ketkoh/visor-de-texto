@@ -15,6 +15,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -89,9 +93,18 @@ fun BotonAnalisis(estado: EstadoAnalisis, alAbrir: () -> Unit) {
     }
 }
 
-/** Panel "Análisis de riesgo" (K-07r): diálogo con los hallazgos agrupados por gravedad. */
+/**
+ * Panel "Análisis de riesgo" (K-07r): diálogo con los hallazgos agrupados por gravedad.
+ *
+ * K-ola5: sin [detallado], PELIGRO y PRECAUCIÓN se ven siempre y los INFORMATIVO quedan en el
+ * desplegable "Ver N avisos informativos"; con [detallado] se ven todos desplegados. Ningún hallazgo
+ * se pierde: solo cambia si está plegado. La explicación larga pasa al botón "(i)".
+ */
 @Composable
-fun PanelAnalisis(resultado: ResultadoAnalisis, alCerrar: () -> Unit) {
+fun PanelAnalisis(resultado: ResultadoAnalisis, detallado: Boolean = true, alCerrar: () -> Unit) {
+    var desplegados by rememberSaveable { mutableStateOf(false) }
+    val grupos = agruparHallazgos(resultado.hallazgos)
+    val verInformativos = informativosDesplegados(detallado, desplegados)
     AlertDialog(
         onDismissRequest = alCerrar,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -104,7 +117,7 @@ fun PanelAnalisis(resultado: ResultadoAnalisis, alCerrar: () -> Unit) {
                 modifier = Modifier.testTag("panel_analisis").verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(TEXTO_REDUCCION_RIESGO, style = MaterialTheme.typography.bodyMedium)
+                TextoConAyuda(texto = TEXTO_REDUCCION_RIESGO, tema = TemaAyuda.ANALISIS, etiqueta = "Análisis de riesgo")
                 if (!resultado.completo) {
                     Text(
                         TEXTO_ANALISIS_PARCIAL,
@@ -115,21 +128,36 @@ fun PanelAnalisis(resultado: ResultadoAnalisis, alCerrar: () -> Unit) {
                 if (resultado.hallazgos.isEmpty()) {
                     Text(TEXTO_SIN_HALLAZGOS, style = MaterialTheme.typography.bodyLarge)
                 } else {
-                    for (g in listOf(Gravedad.PELIGRO, Gravedad.PRECAUCION, Gravedad.INFORMATIVO)) {
-                        val grupo = resultado.hallazgos.filter { it.gravedad == g }
-                        if (grupo.isEmpty()) continue
-                        Text(
-                            "${etiquetaGravedad(g)} (${grupo.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colorGravedad(g),
-                        )
-                        for (h in grupo) FilaHallazgo(h)
+                    for (g in listOf(Gravedad.PELIGRO, Gravedad.PRECAUCION)) {
+                        GrupoHallazgos(g, grupos.principales.filter { it.gravedad == g })
+                    }
+                    if (grupos.informativos.isNotEmpty()) {
+                        if (!detallado) {
+                            TextButton(
+                                onClick = { desplegados = !desplegados },
+                                modifier = Modifier.testTag("desplegar_informativos"),
+                            ) {
+                                Text(if (desplegados) "Ocultar avisos informativos" else textoVerInformativos(grupos.informativos.size))
+                            }
+                        }
+                        if (verInformativos) GrupoHallazgos(Gravedad.INFORMATIVO, grupos.informativos)
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = alCerrar) { Text("Cerrar") } },
     )
+}
+
+@Composable
+private fun GrupoHallazgos(g: Gravedad, grupo: List<Hallazgo>) {
+    if (grupo.isEmpty()) return
+    Text(
+        "${etiquetaGravedad(g)} (${grupo.size})",
+        style = MaterialTheme.typography.titleSmall,
+        color = colorGravedad(g),
+    )
+    for (h in grupo) FilaHallazgo(h)
 }
 
 @Composable

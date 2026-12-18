@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -351,13 +351,17 @@ class KOla4EditorTest {
             }
         }
         regla.waitForIdle()
-        regla.onNode(hasSetTextAction()).performTextInput("123")
-        regla.onNode(hasSetTextAction()).assertTextContains("123")
+        // K-ola5: "Ir a línea" vive en el panel de Buscar; abrir el panel también es estado del visor
+        // que debe conservarse al volver del editor.
+        regla.onNodeWithContentDescription("Buscar en el archivo").performClick()
+        regla.waitForIdle()
+        regla.onNodeWithTag("campo_ir_a_linea").performTextInput("123")
+        regla.onNodeWithTag("campo_ir_a_linea").assertTextContains("123")
         regla.runOnIdle { editando = true }
         regla.waitForIdle()
         regla.onNodeWithTag("editor_falso").assertIsDisplayed()
         regla.runOnIdle { editando = false }
         regla.waitForIdle()
-        regla.onNode(hasSetTextAction()).assertTextContains("123")
+        regla.onNodeWithTag("campo_ir_a_linea").assertTextContains("123")
     }
 }

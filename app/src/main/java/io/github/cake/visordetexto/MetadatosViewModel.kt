@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.DestinoEsOrigenException
+import io.github.cake.visordetexto.android.MetadatosArchivo
+import io.github.cake.visordetexto.core.analisis.muestraSegura
+import io.github.cake.visordetexto.ui.TextosAyuda
 import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.borrarDestinoSaf
 import io.github.cake.visordetexto.android.esElOrigen
@@ -54,6 +57,10 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
     private var archivo: ArchivoActual? = null
     private var trabajoLectura: Job? = null
     private var trabajoGuardado: Job? = null
+
+    /** K-ola5: nivel de los mensajes de guardado (ver DocumentoViewModel.informacionDetallada). */
+    @Volatile
+    var informacionDetallada: Boolean = false
 
     fun mensajeMostrado() {
         _mensaje.value = null
@@ -138,8 +145,11 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
             val resultado = entrada.use { e -> salida.use { s -> LimpiadorMetadatos.limpiar(formato, e, s) } }
             when (resultado) {
                 is ResultadoLimpieza.Exito -> {
-                    val aviso = if (resultado.observaciones.isNotEmpty()) " (revisa las observaciones)" else ""
-                    return "Copia guardada sin ${resultado.camposQuitados} campos de metadatos$aviso"
+                    val observar = if (resultado.observaciones.isNotEmpty()) " Revisa las observaciones del panel." else ""
+                    val aviso = "Se quitaron ${resultado.camposQuitados} campos de metadatos.$observar"
+                    val nombre = MetadatosArchivo.consultar(resolver, destino).nombre
+                        ?: destino.lastPathSegment ?: "copia"
+                    return TextosAyuda.mensajeGuardado(muestraSegura(nombre, 80), aviso, informacionDetallada)
                 }
                 is ResultadoLimpieza.Error -> {
                     borrarDestinoSaf(resolver, destino)

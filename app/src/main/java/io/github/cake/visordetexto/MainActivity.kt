@@ -1,18 +1,27 @@
 package io.github.cake.visordetexto
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -30,7 +39,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -45,9 +53,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -71,37 +76,44 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
-import io.github.cake.visordetexto.android.CrearDocumentoConMime
+import io.github.cake.visordetexto.android.CrearDocumentoEnCarpeta
+import io.github.cake.visordetexto.android.MetadatosArchivo
 import io.github.cake.visordetexto.android.PreferenciaTema
+import io.github.cake.visordetexto.android.PreferenciasInterfaz
+import io.github.cake.visordetexto.android.SolicitudGuardado
 import io.github.cake.visordetexto.core.AjustesLectura
 import io.github.cake.visordetexto.core.Codificacion
 import io.github.cake.visordetexto.core.DatosIntentEntrada
@@ -110,30 +122,48 @@ import io.github.cake.visordetexto.core.Linea
 import io.github.cake.visordetexto.core.MAX_CARACTERES_BIONICA
 import io.github.cake.visordetexto.core.TipoArchivo
 import io.github.cake.visordetexto.core.coloresAltoContraste
+import io.github.cake.visordetexto.core.documento.FilaPreparada
+import io.github.cake.visordetexto.core.documento.FormatoDocumento
+import io.github.cake.visordetexto.core.documento.anchoNumeroLinea
+import io.github.cake.visordetexto.core.documento.esArchivoDeCodigo
+import io.github.cake.visordetexto.core.documento.nombreSalida
+import io.github.cake.visordetexto.core.documento.opcionesConversion
 import io.github.cake.visordetexto.core.extraerUriDesdeIntent
 import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.limiteBionica
 import io.github.cake.visordetexto.core.rangosNegrita
-import io.github.cake.visordetexto.core.documento.FormatoDocumento
-import io.github.cake.visordetexto.core.documento.nombreSalida
-import io.github.cake.visordetexto.core.documento.opcionesConversion
 import io.github.cake.visordetexto.ui.BarraBusqueda
+import io.github.cake.visordetexto.ui.BarraInferiorLectura
+import io.github.cake.visordetexto.ui.BarraSuperiorLectura
+import io.github.cake.visordetexto.ui.BotonAnalisis
 import io.github.cake.visordetexto.ui.ContenidoDocumento
 import io.github.cake.visordetexto.ui.ControlesNarrador
-import io.github.cake.visordetexto.ui.EntradaHerramienta
+import io.github.cake.visordetexto.ui.DatosInformacion
+import io.github.cake.visordetexto.ui.DialogoAvisoPdf
+import io.github.cake.visordetexto.ui.DialogoConvertir
 import io.github.cake.visordetexto.ui.DialogoDescartarCambios
+import io.github.cake.visordetexto.ui.Herramienta
+import io.github.cake.visordetexto.ui.HojaHerramientas
+import io.github.cake.visordetexto.ui.PanelAjustesLectura
+import io.github.cake.visordetexto.ui.PanelAnalisis
 import io.github.cake.visordetexto.ui.PanelMetadatos
 import io.github.cake.visordetexto.ui.PantallaEditor
+import io.github.cake.visordetexto.ui.PantallaInicio
+import io.github.cake.visordetexto.ui.ResultadoBusquedaFilas
 import io.github.cake.visordetexto.ui.RutaVista
-import io.github.cake.visordetexto.ui.entradasHerramientas
+import io.github.cake.visordetexto.ui.barrasVisibles
+import io.github.cake.visordetexto.ui.buscarEnFilas
+import io.github.cake.visordetexto.ui.camposInformacion
+import io.github.cake.visordetexto.ui.estadoHerramientas
+import io.github.cake.visordetexto.ui.formatearMiles
+import io.github.cake.visordetexto.ui.indiceParaRestaurar
 import io.github.cake.visordetexto.ui.mimeDe
+import io.github.cake.visordetexto.ui.mostrarNumerosDeLinea
 import io.github.cake.visordetexto.ui.nombreConSufijo
-import io.github.cake.visordetexto.ui.DialogoAvisoPdf
-import io.github.cake.visordetexto.ui.LogoGafas
-import io.github.cake.visordetexto.ui.BotonAnalisis
-import io.github.cake.visordetexto.ui.MenuConvertir
-import io.github.cake.visordetexto.ui.PanelAnalisis
-import io.github.cake.visordetexto.ui.PanelAjustesLectura
+import io.github.cake.visordetexto.ui.nombreTipo
+import io.github.cake.visordetexto.ui.posicionParaGuardar
+import io.github.cake.visordetexto.ui.rememberLectorPantallaActivo
+import io.github.cake.visordetexto.ui.textoDeFilaPreparada
 import io.github.cake.visordetexto.ui.theme.Tema
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
 import io.github.cake.visordetexto.ui.theme.esTemaOscuro
@@ -149,8 +179,8 @@ private const val SUFIJO_TRUNCADA = "… [línea truncada]"
 /** K-35: esquinas de botones; ninguna esquina de la app supera 8 dp. */
 private val FormaControl = RoundedCornerShape(4.dp)
 
-/** K-35: altura de la barra superior. */
-private val ALTO_BARRA_SUPERIOR = 56.dp
+/** K-ola5: duración de la animación de las barras (breve, para no distraer). */
+private const val MS_ANIMACION_BARRAS = 150
 
 private const val MENSAJE_BUSQUEDA_NO_DISPONIBLE = "Búsqueda no disponible para esta codificación"
 private val CHARSET_WINDOWS_1252: Charset = Charset.forName("windows-1252")
@@ -177,26 +207,39 @@ class MainActivity : ComponentActivity() {
     private lateinit var visor: VisorViewModel
     private lateinit var ajustesVm: AjustesViewModel
     private lateinit var preferenciaTema: PreferenciaTema
+    private lateinit var preferenciasInterfaz: PreferenciasInterfaz
     private lateinit var documentoVm: DocumentoViewModel
     private lateinit var pdfVm: VisorPdfViewModel
     private lateinit var narradorVm: NarradorViewModel
     private lateinit var metadatosVm: MetadatosViewModel
     private lateinit var edicionVm: EdicionViewModel
+    private lateinit var inicioVm: InicioViewModel
 
     /**
-     * K-44: punto único de apertura (selector e intents). El enrutador decide si el archivo va al
-     * visor de texto de siempre, al visor de PDF o a la vista de bloques.
+     * K-44: punto único de apertura (selector, recientes e intents). El enrutador decide si el archivo
+     * va al visor de texto, al visor de PDF o a la vista de bloques.
+     *
+     * K-ola5: antes de cambiar de archivo se guarda la posición del actual; [origen] decide si la
+     * apertura se registra en recientes (solo selector y recientes; nunca VIEW/SEND).
      */
-    private fun abrirDocumento(uri: Uri?) {
+    private fun abrirDocumento(uri: Uri?, origen: OrigenApertura = OrigenApertura.EXTERNO, posicion: Long = 0L) {
+        inicioVm.guardarPosicionActual()
+        inicioVm.antesDeAbrir(uri, origen, posicion)
         // K-24: con cambios sin guardar en el editor se pide confirmación antes de abrir otro archivo.
         if (uri != null && edicionVm.hayCambios()) {
             edicionVm.pedirConfirmacionAbrir(uri)
             return
         }
+        abrirSinConfirmar(uri)
+    }
+
+    /** Abre [uri] sin preguntar (el usuario ya confirmó descartar los cambios, o no los hay). */
+    private fun abrirSinConfirmar(uri: Uri?) {
         // Abrir otro archivo cierra el editor, detiene la narración y cierra el panel de metadatos del anterior.
         edicionVm.cerrar()
         narradorVm.detener()
         metadatosVm.cerrar()
+        inicioVm.anotarPosicion(null, null)
         documentoVm.abrir(
             uri,
             alTexto = visor::abrirArchivo,
@@ -204,6 +247,24 @@ class MainActivity : ComponentActivity() {
             alSalirDeTexto = visor::cerrarArchivo,
             alSalirDePdf = pdfVm::cerrar,
         )
+    }
+
+    /** K-ola5: cierra el archivo abierto (sin escribir nada) y vuelve a la pantalla de inicio. */
+    private fun volverAlInicio() {
+        inicioVm.guardarPosicionActual()
+        inicioVm.antesDeAbrir(null, OrigenApertura.EXTERNO)
+        inicioVm.anotarPosicion(null, null)
+        edicionVm.cerrar()
+        narradorVm.detener()
+        metadatosVm.cerrar()
+        documentoVm.abrir(
+            null,
+            alTexto = { visor.cerrarArchivo() },
+            alPdf = pdfVm::abrir,
+            alSalirDeTexto = visor::cerrarArchivo,
+            alSalirDePdf = pdfVm::cerrar,
+        )
+        inicioVm.refrescar()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,13 +275,20 @@ class MainActivity : ComponentActivity() {
         narradorVm = ViewModelProvider(this)[NarradorViewModel::class.java]
         metadatosVm = ViewModelProvider(this)[MetadatosViewModel::class.java]
         edicionVm = ViewModelProvider(this)[EdicionViewModel::class.java]
+        inicioVm = ViewModelProvider(this)[InicioViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
         // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
         preferenciaTema = PreferenciaTema(this)
+        // K-ola5: nivel de información y opciones de la interfaz (K-48).
+        preferenciasInterfaz = PreferenciasInterfaz(this)
+        aplicarInformacionDetallada(preferenciasInterfaz.informacionDetallada)
         // Tras una rotación savedInstanceState != null: el ViewModel ya tiene el archivo abierto.
         if (savedInstanceState == null) {
+            inicioVm.limpiarAlIniciar()
             procesarIntentExterno(intent)
+        } else {
+            inicioVm.refrescar()
         }
         setContent {
             // K-35: tras rotar o reabrir se vuelve a leer de las preferencias; el cambio desde el panel
@@ -228,9 +296,7 @@ class MainActivity : ComponentActivity() {
             var tema by remember { mutableStateOf(preferenciaTema.cargar()) }
             val oscuro = esTemaOscuro(tema)
 
-            // Barras del sistema coherentes con el tema elegido (no con el del sistema): íconos claros
-            // sobre fondo oscuro e íconos oscuros sobre fondo claro. Las barras son transparentes y la
-            // app pinta detrás de ellas (ver BarraSuperior y BarraEstado).
+            // Barras del sistema coherentes con el tema elegido (no con el del sistema).
             DisposableEffect(oscuro) {
                 val transparente = android.graphics.Color.TRANSPARENT
                 val estilo = if (oscuro) {
@@ -243,7 +309,6 @@ class MainActivity : ComponentActivity() {
             }
 
             VisorDeTextoTheme(tema = tema) {
-                // Los márgenes del sistema los resuelve PantallaVisor, para que las barras pinten bajo ellos.
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
@@ -256,7 +321,12 @@ class MainActivity : ComponentActivity() {
                         narradorVm = narradorVm,
                         metadatosVm = metadatosVm,
                         edicionVm = edicionVm,
+                        inicioVm = inicioVm,
+                        preferencias = preferenciasInterfaz,
                         onAbrirUri = ::abrirDocumento,
+                        onContinuarApertura = ::abrirSinConfirmar,
+                        onVolverInicio = ::volverAlInicio,
+                        onInformacionDetallada = ::aplicarInformacionDetallada,
                         tema = tema,
                         onTemaCambio = { nuevo ->
                             tema = nuevo
@@ -268,13 +338,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** K-ola5: guarda la preferencia y la pasa a los ViewModels que redactan mensajes de guardado. */
+    private fun aplicarInformacionDetallada(detallado: Boolean) {
+        preferenciasInterfaz.informacionDetallada = detallado
+        documentoVm.informacionDetallada = detallado
+        metadatosVm.informacionDetallada = detallado
+        edicionVm.informacionDetallada = detallado
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // K-ola5 (S1): al salir de la app se guarda la posición de lectura del archivo abierto.
+        inicioVm.guardarPosicionActual()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         procesarIntentExterno(intent)
     }
 
-    /** Apertura desde otras apps (K-08 / RF-13): extrae la URI y llama a abrirArchivo. */
+    /** Apertura desde otras apps (K-08 / RF-13): extrae la URI y la abre. No se registra en recientes. */
     private fun procesarIntentExterno(intent: Intent?) {
         val accion = intent?.action
         if (accion != Intent.ACTION_VIEW && accion != Intent.ACTION_SEND) return
@@ -296,11 +380,21 @@ class MainActivity : ComponentActivity() {
             )
         )
         val uriResuelta = uriTexto?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        abrirDocumento(uriResuelta)
+        abrirDocumento(uriResuelta, OrigenApertura.EXTERNO)
     }
 }
 
-/** Conecta el ViewModel con la pantalla y con el selector de documentos del sistema. */
+/** Activity que contiene a [contexto] (o null). */
+private fun buscarActividad(contexto: Context): Activity? {
+    var c: Context? = contexto
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+/** Conecta los ViewModels con las pantallas y con los selectores de documentos del sistema. */
 @Composable
 private fun VisorApp(
     visor: VisorViewModel,
@@ -310,7 +404,12 @@ private fun VisorApp(
     narradorVm: NarradorViewModel,
     metadatosVm: MetadatosViewModel,
     edicionVm: EdicionViewModel,
-    onAbrirUri: (Uri) -> Unit,
+    inicioVm: InicioViewModel,
+    preferencias: PreferenciasInterfaz,
+    onAbrirUri: (Uri, OrigenApertura, Long) -> Unit,
+    onContinuarApertura: (Uri) -> Unit,
+    onVolverInicio: () -> Unit,
+    onInformacionDetallada: (Boolean) -> Unit,
     tema: Tema,
     onTemaCambio: (Tema) -> Unit,
     modifier: Modifier = Modifier,
@@ -320,45 +419,65 @@ private fun VisorApp(
     val estadoBusqueda by visor.estadoBusqueda.collectAsState()
     val estadoDoc by documentoVm.estado.collectAsState()
     val mensajeDoc by documentoVm.mensaje.collectAsState()
+    val recientes by inicioVm.recientes.collectAsState()
+    val mensajeInicio by inicioVm.mensaje.collectAsState()
+    val posicionPendiente by inicioVm.posicionPendiente.collectAsState()
+    val resolver = LocalContext.current.contentResolver
     val selector = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         // Si se cancela el selector, uri es null y no pasa nada.
-        if (uri != null) {
-            onAbrirUri(uri)
-        }
+        if (uri != null) onAbrirUri(uri, OrigenApertura.SELECTOR, 0L)
     }
 
-    // K-44: guardar una conversión. Un selector por formato (CreateDocument fija el MIME al crearse).
-    val guardarTxt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) documentoVm.guardar(uri, FormatoDocumento.TXT)
+    // K-ola5: preferencias de la interfaz, con efecto inmediato.
+    var detallado by rememberSaveable { mutableStateOf(preferencias.informacionDetallada) }
+    var numerosTxt by rememberSaveable { mutableStateOf(preferencias.numerosLineaTxt) }
+
+    // K-ola5 (I8): todos los selectores de guardado abren en la carpeta del último destino.
+    val contratoGuardado = remember {
+        CrearDocumentoEnCarpeta { preferencias.ultimoDestino?.let { runCatching { Uri.parse(it) }.getOrNull() } }
     }
-    val guardarMd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
-        if (uri != null) documentoVm.guardar(uri, FormatoDocumento.MD)
-    }
-    val guardarPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) documentoVm.guardar(uri, FormatoDocumento.PDF)
+    val recordarDestino: (Uri) -> Unit = { preferencias.ultimoDestino = it.toString() }
+
+    // K-44: guardar una conversión (el MIME va en cada pedido).
+    val guardarConversion = remember { mutableStateOf(FormatoDocumento.TXT) }
+    val guardarDocumento = rememberLauncherForActivityResult(contratoGuardado) { uri ->
+        if (uri != null) {
+            recordarDestino(uri)
+            documentoVm.guardar(uri, guardarConversion.value)
+        }
     }
     var avisoPdfVisible by rememberSaveable { mutableStateOf(false) }
+    var convertirVisible by rememberSaveable { mutableStateOf(false) }
     val listo = estadoDoc as? EstadoDocumento.Listo
     val lanzarGuardado: (FormatoDocumento) -> Unit = { formato ->
-        val sugerido = nombreSalida(listo?.nombre, formato)
-        when (formato) {
-            FormatoDocumento.TXT -> guardarTxt.launch(sugerido)
-            FormatoDocumento.MD -> guardarMd.launch(sugerido)
-            FormatoDocumento.PDF -> guardarPdf.launch(sugerido)
-            else -> Unit
+        val mime = when (formato) {
+            FormatoDocumento.TXT -> "text/plain"
+            FormatoDocumento.MD -> "text/markdown"
+            FormatoDocumento.PDF -> "application/pdf"
+            else -> null
+        }
+        if (mime != null) {
+            guardarConversion.value = formato
+            guardarDocumento.launch(SolicitudGuardado(mime, nombreSalida(listo?.nombre, formato)))
         }
     }
     val snackbar = remember { SnackbarHostState() }
+    val alcance = rememberCoroutineScope()
     LaunchedEffect(mensajeDoc) {
         mensajeDoc?.let {
             snackbar.showSnackbar(it)
             documentoVm.mensajeMostrado()
         }
     }
+    LaunchedEffect(mensajeInicio) {
+        mensajeInicio?.let {
+            snackbar.showSnackbar(it)
+            inicioVm.mensajeMostrado()
+        }
+    }
 
-    // K-ola3: menú "Más herramientas" (narrador K-23, reparar caracteres K-16, metadatos K-19).
     val archivo by documentoVm.archivo.collectAsState()
     val hayOriginalReparado by documentoVm.hayOriginalReparado.collectAsState()
     val estadoNarrador by narradorVm.estado.collectAsState()
@@ -367,11 +486,18 @@ private fun VisorApp(
     val estadoMetadatos by metadatosVm.estado.collectAsState()
     val mensajeMetadatos by metadatosVm.mensaje.collectAsState()
     val estadoLista = rememberLazyListState()
-    val guardarReparado = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) documentoVm.repararTxt(uri)
+    val estadoBloques = rememberLazyListState()
+    val guardarReparado = rememberLauncherForActivityResult(contratoGuardado) { uri ->
+        if (uri != null) {
+            recordarDestino(uri)
+            documentoVm.repararTxt(uri)
+        }
     }
-    val guardarCopiaSinMetadatos = rememberLauncherForActivityResult(CrearDocumentoConMime()) { uri ->
-        if (uri != null) metadatosVm.guardarCopia(uri)
+    val guardarCopiaSinMetadatos = rememberLauncherForActivityResult(contratoGuardado) { uri ->
+        if (uri != null) {
+            recordarDestino(uri)
+            metadatosVm.guardarCopia(uri)
+        }
     }
     LaunchedEffect(mensajeMetadatos) {
         mensajeMetadatos?.let {
@@ -385,15 +511,24 @@ private fun VisorApp(
             narradorVm.avisoMostrado()
         }
     }
+    // K-ola5: un archivo abierto con el selector o desde recientes se registra al terminar de clasificarse.
+    LaunchedEffect(archivo) {
+        archivo?.let { inicioVm.archivoAbierto(it.uri, it.nombre, it.formato?.name) }
+    }
+
     // K-24 / K-25: editor mínimo con copia y revisión ortográfica.
     val estadoEdicion by edicionVm.estado.collectAsState()
     val estadoOrtografia by edicionVm.ortografia.collectAsState()
     val mensajeEdicion by edicionVm.mensaje.collectAsState()
     val abrirPendiente by edicionVm.abrirPendiente.collectAsState()
     val guardando by edicionVm.guardando.collectAsState()
-    val alcanceEdicion = rememberCoroutineScope()
-    val guardarCopiaEditada = rememberLauncherForActivityResult(CrearDocumentoConMime()) { uri ->
-        if (uri != null) edicionVm.guardarCopia(uri) else edicionVm.cancelarGuardado()
+    val guardarCopiaEditada = rememberLauncherForActivityResult(contratoGuardado) { uri ->
+        if (uri != null) {
+            recordarDestino(uri)
+            edicionVm.guardarCopia(uri)
+        } else {
+            edicionVm.cancelarGuardado()
+        }
     }
     LaunchedEffect(mensajeEdicion) {
         mensajeEdicion?.let {
@@ -406,14 +541,14 @@ private fun VisorApp(
         if (e is EstadoEdicion.NoEditable) {
             // El Snackbar va en otro alcance: cerrar() cambia el estado y cancelaría este efecto.
             edicionVm.cerrar()
-            alcanceEdicion.launch { snackbar.showSnackbar(e.mensaje) }
+            alcance.launch { snackbar.showSnackbar(e.mensaje) }
         }
     }
     abrirPendiente?.let { uriPendiente ->
         DialogoDescartarCambios(
             alDescartar = {
                 edicionVm.cerrar()
-                onAbrirUri(uriPendiente)
+                onContinuarApertura(uriPendiente)
             },
             alSeguirEditando = edicionVm::cancelarAbrirPendiente,
         )
@@ -425,40 +560,71 @@ private fun VisorApp(
         estadoDoc is EstadoDocumento.Texto && estado.mostrandoLineas -> RutaVista.TEXTO
         else -> RutaVista.OTRA
     }
-    val entradasMenu = archivo?.let { entradasHerramientas(rutaVista, it.formato, hayOriginalReparado) }.orEmpty()
-    val menuHerramientas: (@Composable () -> Unit)? = if (entradasMenu.isEmpty()) {
-        null
-    } else {
-        {
-            MenuMasHerramientas(entradasMenu) { entrada ->
-                val actual = archivo
-                when (entrada) {
-                    EntradaHerramienta.LEER_EN_VOZ_ALTA ->
-                        if (rutaVista == RutaVista.BLOQUES) {
-                            listo?.let { narradorVm.narrarDocumento(it.documento) }
-                        } else {
-                            // TXT: desde la primera línea visible, leyendo en flujo (sin cargar todo el archivo).
-                            narradorVm.narrarLineas(visor.lineasDesde(estadoLista.firstVisibleItemIndex + 1L))
-                        }
-                    EntradaHerramienta.REPARAR_CARACTERES ->
-                        if (rutaVista == RutaVista.BLOQUES) {
-                            narradorVm.detener()
-                            documentoVm.repararCaracteres()
-                        } else {
-                            guardarReparado.launch(nombreConSufijo(actual?.nombre, FormatoDocumento.TXT, "_reparado"))
-                        }
-                    EntradaHerramienta.DESHACER_REPARACION -> {
-                        narradorVm.detener()
-                        documentoVm.deshacerReparacion()
-                    }
-                    EntradaHerramienta.METADATOS -> actual?.let { metadatosVm.abrir(it) }
-                    EntradaHerramienta.EDITAR -> actual?.let {
-                        narradorVm.detener()
-                        edicionVm.abrir(it)
-                    }
-                }
-            }
+    val enInicio = estadoDoc is EstadoDocumento.Texto && estado.sesionId == 0
+    val esCodigo = esArchivoDeCodigo(archivo?.nombre ?: estado.informacion?.nombre, archivo?.formato)
+
+    // K-ola5 (I3): disponibilidad de todas las herramientas, con su motivo.
+    val tamanoArchivo = if (rutaVista == RutaVista.TEXTO) estado.informacion?.tamano else null
+    val estadosHerramientas = estadoHerramientas(rutaVista, archivo?.formato, hayOriginalReparado, tamanoArchivo)
+    var hojaVisible by rememberSaveable { mutableStateOf(false) }
+    var informacionVisible by rememberSaveable { mutableStateOf(false) }
+    var mostrarAjustes by rememberSaveable { mutableStateOf(false) }
+
+    val leerEnVozAlta: () -> Unit = {
+        if (rutaVista == RutaVista.BLOQUES) {
+            listo?.let { narradorVm.narrarDocumento(it.documento) }
+        } else if (rutaVista == RutaVista.TEXTO) {
+            // TXT: desde la primera línea visible, leyendo en flujo (sin cargar todo el archivo).
+            narradorVm.narrarLineas(visor.lineasDesde(estadoLista.firstVisibleItemIndex + 1L))
         }
+    }
+    val ejecutarHerramienta: (Herramienta) -> Unit = { h ->
+        val actual = archivo
+        when (h) {
+            Herramienta.CONVERTIR -> convertirVisible = true
+            Herramienta.GUARDAR_PDF -> avisoPdfVisible = true
+            Herramienta.REPARAR ->
+                if (rutaVista == RutaVista.BLOQUES) {
+                    narradorVm.detener()
+                    documentoVm.repararCaracteres()
+                } else {
+                    guardarReparado.launch(
+                        SolicitudGuardado("text/plain", nombreConSufijo(actual?.nombre, FormatoDocumento.TXT, "_reparado")),
+                    )
+                }
+            Herramienta.DESHACER_REPARACION -> {
+                narradorVm.detener()
+                documentoVm.deshacerReparacion()
+            }
+            Herramienta.METADATOS -> actual?.let { metadatosVm.abrir(it) }
+            Herramienta.EDITAR -> actual?.let {
+                narradorVm.detener()
+                edicionVm.abrir(it)
+            }
+            Herramienta.INFORMACION -> informacionVisible = true
+            Herramienta.LEER_EN_VOZ_ALTA -> leerEnVozAlta()
+        }
+    }
+    if (hojaVisible && !enInicio) {
+        HojaHerramientas(
+            estados = estadosHerramientas,
+            alElegir = { h ->
+                hojaVisible = false
+                ejecutarHerramienta(h)
+            },
+            alCerrar = { hojaVisible = false },
+        )
+    }
+    val opcionesConvertir = listo?.let { l -> opcionesConversion(l.formato).filter { it != FormatoDocumento.PDF } }.orEmpty()
+    if (convertirVisible && opcionesConvertir.isNotEmpty()) {
+        DialogoConvertir(
+            opciones = opcionesConvertir,
+            alElegir = { formato ->
+                convertirVisible = false
+                lanzarGuardado(formato)
+            },
+            alCancelar = { convertirVisible = false },
+        )
     }
     val informeAbierto = estadoMetadatos
     if (informeAbierto != null) {
@@ -468,10 +634,11 @@ private fun VisorApp(
                 val a = archivo
                 val formato = a?.formato
                 if (a != null && formato != null) {
-                    guardarCopiaSinMetadatos.launch(mimeDe(formato) to nombreConSufijo(a.nombre, formato, "_sin_metadatos"))
+                    guardarCopiaSinMetadatos.launch(SolicitudGuardado(mimeDe(formato), nombreConSufijo(a.nombre, formato, "_sin_metadatos")))
                 }
             },
             alCerrar = metadatosVm::cerrar,
+            formato = archivo?.formato,
         )
     }
     if (avisoPdfVisible) {
@@ -483,6 +650,24 @@ private fun VisorApp(
             },
             alCancelar = { avisoPdfVisible = false },
         )
+    }
+    // K-ola5: la información técnica (codificación, MIME, saltos) vive en la herramienta Información.
+    val archivoInfo = archivo
+    val metaNoTexto by produceState<MetadatosArchivo?>(null, archivoInfo?.uri, informacionVisible, rutaVista) {
+        value = null
+        val uri = archivoInfo?.uri
+        if (informacionVisible && uri != null && rutaVista != RutaVista.TEXTO) {
+            value = withContext(Dispatchers.IO) { runCatching { MetadatosArchivo.consultar(resolver, uri) }.getOrNull() }
+        }
+    }
+    LaunchedEffect(enInicio) { if (enInicio) informacionVisible = false }
+    if (informacionVisible && archivoInfo != null) {
+        val datos = if (rutaVista == RutaVista.TEXTO) {
+            datosInformacionTexto(estado, archivoInfo.nombre, archivoInfo.formato, esCodigo)
+        } else {
+            datosInformacionDocumento(metaNoTexto, archivoInfo.nombre, archivoInfo.formato, rutaVista)
+        }
+        PanelInformacion(datos = datos, detallado = detallado, onCerrar = { informacionVisible = false })
     }
     val altoContraste = if (ajustes.altoContraste) coloresAltoContraste(esTemaOscuro(tema)) else null
     val contenidoAlterno: (@Composable () -> Unit)? = if (estadoDoc is EstadoDocumento.Texto) {
@@ -496,17 +681,8 @@ private fun VisorApp(
                 alAbrirComoTexto = { uri -> documentoVm.abrirComoTexto(uri, visor::abrirArchivo) },
                 colorTexto = altoContraste?.let { Color(it.texto) } ?: Color.Unspecified,
                 colorFondo = altoContraste?.let { Color(it.fondo) } ?: Color.Unspecified,
+                estadoBloques = estadoBloques,
             )
-        }
-    }
-    val opciones = listo?.let { opcionesConversion(it.formato) }.orEmpty()
-    val menuConvertir: (@Composable () -> Unit)? = if (opciones.isEmpty()) {
-        null
-    } else {
-        {
-            MenuConvertir(opciones) { formato ->
-                if (formato == FormatoDocumento.PDF) avisoPdfVisible = true else lanzarGuardado(formato)
-            }
         }
     }
     // K-07r: botón y panel "Análisis". El panel solo existe con un resultado; no bloquea la vista.
@@ -523,96 +699,230 @@ private fun VisorApp(
         if (resultadoAnalisis == null) panelAnalisisVisible = false
     }
     if (panelAnalisisVisible && resultadoAnalisis != null) {
-        PanelAnalisis(resultadoAnalisis) { panelAnalisisVisible = false }
+        PanelAnalisis(resultadoAnalisis, detallado = detallado) { panelAnalisisVisible = false }
     }
-    Box(modifier = modifier.fillMaxSize()) {
+    if (mostrarAjustes) {
+        PanelAjustesLectura(
+            ajustes = ajustes,
+            onCambio = ajustesVm::actualizar,
+            onCerrar = { mostrarAjustes = false },
+            tema = tema,
+            onTema = onTemaCambio,
+            numerosLineaTxt = numerosTxt,
+            onNumerosLineaTxt = {
+                numerosTxt = it
+                preferencias.numerosLineaTxt = it
+            },
+            informacionDetallada = detallado,
+            onInformacionDetallada = {
+                detallado = it
+                onInformacionDetallada(it)
+            },
+        )
+    }
+
+    // ---- K-ola5 (S1): posición de lectura ----
+    // Se anota la primera fila visible del archivo abierto; se guarda al salir o al cambiar de archivo.
+    val uriAbierta = archivo?.uri
+    LaunchedEffect(uriAbierta, rutaVista) {
+        if (uriAbierta == null) return@LaunchedEffect
+        val lista = if (rutaVista == RutaVista.BLOQUES) estadoBloques else estadoLista
+        snapshotFlow { lista.firstVisibleItemIndex }.collect { indice ->
+            // Mientras falta restaurar la posición guardada no se anota (se perdería la guardada).
+            if (inicioVm.posicionPendiente.value?.uri != uriAbierta) {
+                inicioVm.anotarPosicion(uriAbierta, posicionParaGuardar(rutaVista, indice))
+            }
+        }
+    }
+    // Vista de bloques: un documento nuevo empieza arriba, salvo que haya que restaurar su posición.
+    LaunchedEffect(listo?.uri) {
+        val uri = listo?.uri ?: return@LaunchedEffect
+        if (inicioVm.posicionPendiente.value?.uri != uri) estadoBloques.scrollToItem(0)
+    }
+
+    val lectorPantallaActivo = rememberLectorPantallaActivo()
+    var barrasVisiblesAhora by remember { mutableStateOf(true) }
+    // Cada archivo empieza con las barras visibles (también las del sistema).
+    LaunchedEffect(enInicio) { if (enInicio) barrasVisiblesAhora = true }
     val editando = estadoEdicion as? EstadoEdicion.Editando
-    ConmutadorEditorVisor(
-        editando = editando != null,
-        editor = {
-        if (editando != null) key(editando.uri) {
-        PantallaEditor(
-            nombre = editando.nombre,
-            avisos = editando.avisos,
-            textoInicial = edicionVm.textoActual,
-            ortografia = estadoOrtografia,
-            reemplazos = edicionVm.reemplazos,
-            hayCambios = edicionVm::hayCambios,
-            alCambiarTexto = edicionVm::textoCambiado,
-            alGuardarCopia = {
-                // La copia se serializa ANTES del selector: si el texto se rechaza no se crea ningún archivo.
-                if (edicionVm.pedirGuardado()) {
-                    guardarCopiaEditada.launch(
-                        mimeDe(editando.formato) to nombreConSufijo(editando.nombre, editando.formato, "_editado"),
+
+    // K-ola5 (S2): con las barras propias ocultas también se ocultan las del sistema (modo inmersivo).
+    // Un deslizamiento desde el borde las muestra un momento, y el gesto de volver sigue funcionando.
+    val vista = LocalView.current
+    val inmersivo = !enInicio && editando == null && !barrasVisiblesAhora
+    DisposableEffect(inmersivo) {
+        val ventana = buscarActividad(vista.context)?.window
+        if (ventana != null) {
+            val control = WindowCompat.getInsetsController(ventana, vista)
+            if (inmersivo) {
+                control.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                control.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                control.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose { }
+    }
+    // Atrás en el modo lectura vuelve al inicio (el panel de búsqueda, si está abierto, se cierra antes).
+    BackHandler(enabled = !enInicio && editando == null) { onVolverInicio() }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        ConmutadorEditorVisor(
+            editando = editando != null,
+            editor = {
+                if (editando != null) key(editando.uri) {
+                    PantallaEditor(
+                        nombre = editando.nombre,
+                        avisos = editando.avisos,
+                        textoInicial = edicionVm.textoActual,
+                        ortografia = estadoOrtografia,
+                        reemplazos = edicionVm.reemplazos,
+                        hayCambios = edicionVm::hayCambios,
+                        alCambiarTexto = edicionVm::textoCambiado,
+                        alGuardarCopia = {
+                            // La copia se serializa ANTES del selector: si el texto se rechaza no se crea ningún archivo.
+                            if (edicionVm.pedirGuardado()) {
+                                guardarCopiaEditada.launch(
+                                    SolicitudGuardado(
+                                        mimeDe(editando.formato),
+                                        nombreConSufijo(editando.nombre, editando.formato, "_editado"),
+                                    ),
+                                )
+                            }
+                        },
+                        alRevisarOrtografia = edicionVm::revisarOrtografia,
+                        alAplicarSugerencia = edicionVm::aplicarSugerencia,
+                        alIgnorar = edicionVm::ignorar,
+                        alCerrarOrtografia = edicionVm::cerrarOrtografia,
+                        alCerrar = edicionVm::cerrar,
+                        guardando = guardando,
+                        alReemplazoRechazado = edicionVm::reemplazoRechazado,
+                        fuente = ajustes.fuente,
+                        esCodigo = esArchivoDeCodigo(editando.nombre, editando.formato),
                     )
                 }
             },
-            alRevisarOrtografia = edicionVm::revisarOrtografia,
-            alAplicarSugerencia = edicionVm::aplicarSugerencia,
-            alIgnorar = edicionVm::ignorar,
-            alCerrarOrtografia = edicionVm::cerrarOrtografia,
-            alCerrar = edicionVm::cerrar,
-            guardando = guardando,
-            alReemplazoRechazado = edicionVm::reemplazoRechazado,
+            visor = {
+                if (enInicio) {
+                    PantallaInicio(
+                        recientes = recientes,
+                        alAbrir = { selector.launch(arrayOf("*/*")) },
+                        alAbrirReciente = { r ->
+                            inicioVm.abrirReciente(r) { uri -> onAbrirUri(uri, OrigenApertura.RECIENTE, r.posicion) }
+                        },
+                        alQuitarReciente = { r -> runCatching { Uri.parse(r.uri) }.getOrNull()?.let(inicioVm::olvidar) },
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                    )
+                } else {
+                    val leer = estadosHerramientas.firstOrNull { it.herramienta == Herramienta.LEER_EN_VOZ_ALTA }
+                    PantallaVisor(
+                        contenidoAlterno = contenidoAlterno,
+                        estadoLista = estadoLista,
+                        estado = estado,
+                        onAbrir = { selector.launch(arrayOf("*/*")) },
+                        resolverSalto = visor::resolverSalto,
+                        obtenerLinea = visor::obtenerLinea,
+                        lineaEnCache = visor::lineaEnCache,
+                        prepararSalto = visor::prepararSalto,
+                        ajustes = ajustes,
+                        tema = tema,
+                        estadoBusqueda = estadoBusqueda,
+                        onBuscar = visor::buscarTexto,
+                        onSiguiente = visor::siguienteCoincidencia,
+                        onCancelarBusqueda = visor::cancelarBusqueda,
+                        onReiniciarBusqueda = visor::reiniciarBusqueda,
+                        nombreArchivo = archivo?.nombre ?: estado.informacion?.nombre,
+                        onVolver = onVolverInicio,
+                        barraInferior = {
+                            BarraInferiorLectura(
+                                leer = leer,
+                                alLeer = leerEnVozAlta,
+                                alLeerNoDisponible = { motivo ->
+                                    alcance.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        snackbar.showSnackbar(motivo)
+                                    }
+                                },
+                                alAjustes = { mostrarAjustes = true },
+                                botonAnalisis = botonAnalisis,
+                                alHerramientas = { hojaVisible = true },
+                            )
+                        },
+                        sobreBarraInferior = {
+                            ControlesNarrador(
+                                estado = estadoNarrador,
+                                alPausar = narradorVm::pausar,
+                                alReanudar = narradorVm::reanudar,
+                                alDetener = narradorVm::detener,
+                                alCambiarVelocidad = narradorVm::velocidad,
+                                velocidad = velocidadNarrador,
+                            )
+                        },
+                        lectorPantallaActivo = lectorPantallaActivo,
+                        filasBusqueda = listo?.filas,
+                        estadoListaBloques = estadoBloques,
+                        esCodigo = esCodigo,
+                        numerosTxt = numerosTxt,
+                        claveArchivo = uriAbierta?.toString(),
+                        alCambiarVisibilidadBarras = { barrasVisiblesAhora = it },
+                    )
+                }
+            },
         )
+        // ---- K-ola5 (S1): restaurar la posición al abrir desde recientes ----
+        // Van DESPUÉS del visor en la composición: así corren tras el "volver al inicio" de cada sesión nueva.
+        val pendiente = posicionPendiente
+        val lineaAlcanzada = pendiente != null && rutaVista == RutaVista.TEXTO && archivo?.uri == pendiente.uri &&
+            (estado.lineasConocidas >= pendiente.posicion || estado.indexadoCompleto)
+        LaunchedEffect(lineaAlcanzada, estado.sesionId) {
+            val p = pendiente
+            if (!lineaAlcanzada || p == null) return@LaunchedEffect
+            val total = estado.lineasConocidas
+            if (total > 0L) {
+                val indice = indiceParaRestaurar(RutaVista.TEXTO, p.posicion)
+                    .coerceAtMost((total - 1L).coerceAtMost((Int.MAX_VALUE - 1).toLong()).toInt())
+                val sesion = estado.sesionId
+                withContext(Dispatchers.IO) { visor.prepararSalto(sesion, indice + 1L) }
+                estadoLista.scrollToItem(indice)
+            }
+            inicioVm.posicionRestaurada()
         }
-        },
-        visor = {
-    PantallaVisor(
-        contenidoAlterno = contenidoAlterno,
-        menuConvertir = menuConvertir,
-        botonAnalisis = botonAnalisis,
-        menuHerramientas = menuHerramientas,
-        estadoLista = estadoLista,
-        estado = estado,
-        onAbrir = { selector.launch(arrayOf("*/*")) },
-        resolverSalto = visor::resolverSalto,
-        obtenerLinea = visor::obtenerLinea,
-        lineaEnCache = visor::lineaEnCache,
-        prepararSalto = visor::prepararSalto,
-        ajustes = ajustes,
-        onAjustesCambio = ajustesVm::actualizar,
-        tema = tema,
-        onTemaCambio = onTemaCambio,
-        estadoBusqueda = estadoBusqueda,
-        onBuscar = visor::buscarTexto,
-        onSiguiente = visor::siguienteCoincidencia,
-        onCancelarBusqueda = visor::cancelarBusqueda,
-        onReiniciarBusqueda = visor::reiniciarBusqueda,
-    )
-        },
-    )
-    if (estadoEdicion is EstadoEdicion.Cargando) {
-        CircularProgressIndicator(
+        LaunchedEffect(pendiente, listo) {
+            val p = pendiente ?: return@LaunchedEffect
+            val l = listo
+            if (l != null && l.uri == p.uri) {
+                if (l.filas.isNotEmpty()) {
+                    estadoBloques.scrollToItem(indiceParaRestaurar(RutaVista.BLOQUES, p.posicion).coerceAtMost(l.filas.size - 1))
+                }
+                inicioVm.posicionRestaurada()
+            } else if (archivo?.uri == p.uri && rutaVista == RutaVista.PDF) {
+                inicioVm.posicionRestaurada() // el visor de PDF no guarda posición
+            }
+        }
+
+        if (estadoEdicion is EstadoEdicion.Cargando) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .semantics { contentDescription = "Cargando el editor" },
+            )
+        }
+        val margenInferior = if (!enInicio && editando == null && barrasVisiblesAhora) 64.dp else 0.dp
+        SnackbarHost(
+            hostState = snackbar,
             modifier = Modifier
-                .align(Alignment.Center)
-                .semantics { contentDescription = "Cargando el editor" },
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .then(if (editando != null) Modifier.imePadding() else Modifier)
+                .padding(bottom = margenInferior),
         )
-    }
-    // Controles del narrador sobre el Snackbar; solo se dibujan mientras el estado no es Inactivo ni Listo.
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .then(if (editando != null) Modifier.imePadding() else Modifier),
-    ) {
-        ControlesNarrador(
-            estado = estadoNarrador,
-            alPausar = narradorVm::pausar,
-            alReanudar = narradorVm::reanudar,
-            alDetener = narradorVm::detener,
-            alCambiarVelocidad = narradorVm::velocidad,
-            velocidad = velocidadNarrador,
-        )
-        SnackbarHost(hostState = snackbar)
-    }
     }
 }
 
 /**
  * Alterna entre el editor y el visor. El visor vive dentro de un SaveableStateProvider: al abrir el
  * editor su estado local (búsqueda y su consulta, último resultado desplazado, desplazamiento del texto,
- * paneles de Información y Ajustes) se guarda y se restaura al volver, en vez de perderse.
+ * barras) se guarda y se restaura al volver, en vez de perderse.
  */
 @Composable
 internal fun ConmutadorEditorVisor(
@@ -628,6 +938,13 @@ internal fun ConmutadorEditorVisor(
     }
 }
 
+/**
+ * Modo lectura (K-ola5): el texto ocupa toda la pantalla. Arriba, la barra con volver, el nombre del
+ * archivo y Buscar (el panel de búsqueda, con "Ir a línea" en TEXTO, se abre debajo); abajo, la barra
+ * [barraInferior]. Un toque en el área del texto muestra u oculta las dos barras; con un lector de
+ * pantalla activo quedan siempre visibles. Los controles del narrador ([sobreBarraInferior]) se ven
+ * siempre que el narrador esté activo, aunque las barras estén ocultas.
+ */
 @Composable
 fun PantallaVisor(
     estado: EstadoVisor,
@@ -637,9 +954,7 @@ fun PantallaVisor(
     lineaEnCache: (Int, Long) -> Linea?,
     prepararSalto: (Int, Long) -> Unit,
     ajustes: AjustesLectura = AjustesLectura(),
-    onAjustesCambio: ((AjustesLectura) -> AjustesLectura) -> Unit = {},
     tema: Tema = Tema.SISTEMA,
-    onTemaCambio: (Tema) -> Unit = {},
     estadoBusqueda: EstadoBusqueda = EstadoBusqueda.Inactiva,
     onBuscar: (String, Charset, Boolean) -> Unit = { _, _, _ -> },
     onSiguiente: () -> Unit = {},
@@ -648,23 +963,26 @@ fun PantallaVisor(
     modifier: Modifier = Modifier,
     // K-44: si no es null, reemplaza al visor de texto (PDF, vista de bloques, error o cargando).
     contenidoAlterno: (@Composable () -> Unit)? = null,
-    // K-44: botón "Convertir" de la barra superior (null = oculto).
-    menuConvertir: (@Composable () -> Unit)? = null,
-    // K-07r: botón "Análisis" de la barra superior (null = oculto).
-    botonAnalisis: (@Composable () -> Unit)? = null,
-    // K-ola3: menú "Más herramientas" de la barra superior (null = oculto).
-    menuHerramientas: (@Composable () -> Unit)? = null,
     // K-ola3: estado de la lista, elevado para saber cuál es la primera línea visible (narrador).
     estadoLista: LazyListState = rememberLazyListState(),
+    nombreArchivo: String? = null,
+    onVolver: () -> Unit = {},
+    barraInferior: (@Composable () -> Unit)? = null,
+    sobreBarraInferior: (@Composable () -> Unit)? = null,
+    lectorPantallaActivo: Boolean = false,
+    // K-ola5: búsqueda en la vista de bloques (filas ya preparadas y su lista).
+    filasBusqueda: List<FilaPreparada>? = null,
+    estadoListaBloques: LazyListState? = null,
+    esCodigo: Boolean = false,
+    numerosTxt: Boolean = false,
+    // Cambia con cada archivo: las barras vuelven a verse al abrir otro.
+    claveArchivo: String? = null,
+    alCambiarVisibilidadBarras: (Boolean) -> Unit = {},
 ) {
     val textoActivo = contenidoAlterno == null
     var campo by rememberSaveable { mutableStateOf("") }
     var mensaje by rememberSaveable { mutableStateOf<String?>(null) }
     var sesionVista by rememberSaveable { mutableIntStateOf(0) }
-    // K-15: guardado con rememberSaveable para que el panel siga abierto al rotar la pantalla.
-    var mostrarInformacion by rememberSaveable { mutableStateOf(false) }
-    // K-18: igual que el panel de K-15, guardado con rememberSaveable para que siga abierto al rotar.
-    var mostrarAjustes by rememberSaveable { mutableStateOf(false) }
     val desplazamientoTexto = rememberScrollState()
     val alcance = rememberCoroutineScope()
     var saltoEnCurso by remember { mutableStateOf<Job?>(null) }
@@ -683,11 +1001,10 @@ fun PantallaVisor(
     // Huella (opción|consulta) de la solicitud en curso, para no lanzar dos veces la misma.
     var solicitudEnCurso by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Hay información que mostrar si se abrió (o se está abriendo) un archivo sin error.
-    val hayArchivo = textoActivo &&
-        estado.sesionId > 0 &&
-        !estado.error &&
-        !estado.cargando
+    // K-ola5: barras. Empiezan visibles con cada archivo; con lector de pantalla no se ocultan.
+    var barrasOcultas by rememberSaveable(claveArchivo) { mutableStateOf(false) }
+    val visibles = barrasVisibles(barrasOcultas, lectorPantallaActivo)
+    LaunchedEffect(visibles) { alCambiarVisibilidadBarras(visibles) }
 
     // Al abrir un archivo distinto: volver al inicio y limpiar el mensaje. La comparación con
     // sesionVista (guardada) evita volver al inicio al rotar la pantalla.
@@ -709,22 +1026,15 @@ fun PantallaVisor(
         }
     }
 
-    // Si ya no hay archivo válido (p. ej. una apertura posterior falló), el panel no debe quedar
-    // pendiente para reaparecer con el siguiente archivo.
-    LaunchedEffect(hayArchivo) {
-        if (!hayArchivo) mostrarInformacion = false
-    }
-
-    // K-18: presentación del área de lectura. Alto contraste usa colores literales (core/Contraste.kt).
-    // K-35: el par (negro/blanco) sigue al tema elegido en la app (Sistema, Claro u Oscuro), no solo al
-    // del sistema. No cambia botones, campos ni diálogos. Ningún ajuste entra en las claves de
-    // produceState: cambiarlos no vuelve a leer el archivo.
+    // K-18 / K-35: presentación del área de lectura. Alto contraste usa colores literales (core/Contraste.kt).
     val temaOscuro = esTemaOscuro(tema)
     val colores = if (ajustes.altoContraste) coloresAltoContraste(temaOscuro) else null
     val colorTexto = if (colores != null) Color(colores.texto) else Color.Unspecified
     val fondoLectura = if (colores != null) Modifier.background(Color(colores.fondo)) else Modifier
     val tamanoSp = ajustes.tamanoFuente.sp
     val interlineadoSp = (ajustes.tamanoFuente * ajustes.interlineado).sp
+    // K-ola5 (I5): el código va en monoespaciada aunque la fuente elegida sea otra.
+    val familiaLectura = if (esCodigo) FontFamily.Monospace else familiaDe(ajustes.fuente)
 
     // K-17b (I6): UN solo procedimiento de salto, con la entrada como parámetro. Lo usan el campo
     // "Ir a línea" (irALinea) y los resultados de la búsqueda; no hay otra navegación.
@@ -736,10 +1046,8 @@ fun PantallaVisor(
                 saltoEnCurso?.cancel()
                 saltoEnCurso = alcance.launch {
                     // Primero se traen a la caché los bloques que rodean a la línea (máx. 3) y
-                    // recién después se desplaza: así las filas que quedan a la vista ya tienen su
-                    // texto real en el primer cuadro y la lista no cambia de alto bajo el destino.
+                    // recién después se desplaza.
                     withContext(Dispatchers.IO) { prepararSalto(idSesion, r.indice + 1L) }
-                    // Si el archivo se reemplazó mientras se precargaba, no se desplaza el nuevo.
                     if (sesionVigente == idSesion) estadoLista.scrollToItem(r.indice)
                 }
             }
@@ -748,15 +1056,11 @@ fun PantallaVisor(
     }
     val irALinea: () -> Unit = { saltarALinea(campo) }
 
-    // ---- K-17b: búsqueda ----
-    // Disponible solo con un archivo abierto con lectura por ventanas (I3).
+    // ---- K-17b: búsqueda en el visor de texto ----
     val busquedaAccesible = textoActivo && estado.sesionId > 0 && !estado.cargando && !estado.error &&
         !estado.sinLecturaPorVentanas
-    // Charset según la detección de K-15; null = codificación no compatible (I5).
     val charsetBusqueda = charsetDeBusqueda(estado.informacion)
 
-    // Botón Buscar y tecla Buscar del teclado ejecutan ESTA misma función. Si ya hay una búsqueda en
-    // curso con la misma consulta y opción, no se lanza otra (el controlador reiniciaría la lectura).
     val iniciarBusqueda: () -> Unit = {
         val charset = charsetBusqueda
         if (busquedaAccesible && charset != null) {
@@ -777,22 +1081,58 @@ fun PantallaVisor(
             onSiguiente()
         }
     }
+
+    // ---- K-ola5: búsqueda en la vista de bloques (en memoria, sobre las filas ya preparadas) ----
+    val busquedaBloquesAccesible = !textoActivo && filasBusqueda != null && estadoListaBloques != null
+    var estadoBusquedaBloques by remember(filasBusqueda) { mutableStateOf<EstadoBusqueda>(EstadoBusqueda.Inactiva) }
+    var ultimaFila by remember(filasBusqueda) { mutableStateOf<Int?>(null) }
+    var textosFilas by remember(filasBusqueda) { mutableStateOf<List<String>?>(null) }
+    val buscarEnBloques: (Boolean) -> Unit = { siguiente ->
+        val filas = filasBusqueda
+        val lista = estadoListaBloques
+        if (filas != null && lista != null) {
+            alcance.launch {
+                val textos = textosFilas ?: withContext(Dispatchers.Default) { filas.map(::textoDeFilaPreparada) }
+                    .also { textosFilas = it }
+                when (val r = buscarEnFilas(textos, consultaBusqueda, ignorarMayusculas, if (siguiente) ultimaFila else null)) {
+                    is ResultadoBusquedaFilas.Encontrada -> {
+                        ultimaFila = r.indice
+                        estadoBusquedaBloques = EstadoBusqueda.Encontrada(r.indice + 1L, r.indice.toLong())
+                        lista.scrollToItem(r.indice)
+                    }
+                    ResultadoBusquedaFilas.AlFinal -> {
+                        ultimaFila = null
+                        estadoBusquedaBloques = EstadoBusqueda.LlegoAlFinal
+                    }
+                    ResultadoBusquedaFilas.SinResultados -> {
+                        ultimaFila = null
+                        estadoBusquedaBloques = EstadoBusqueda.NoEncontrada
+                    }
+                    ResultadoBusquedaFilas.ConsultaVacia ->
+                        estadoBusquedaBloques = EstadoBusqueda.Error("Escribe un texto para buscar")
+                }
+            }
+        }
+    }
+
     // Abrir/cerrar el panel (I4). Al cerrar: cancelar(), reiniciar() y ocultar. No toca la lista.
     val alternarBusqueda: () -> Unit = {
         if (mostrarBusqueda) {
             onCancelarBusqueda()
             onReiniciarBusqueda()
             ultimoResultadoDesplazado = null
+            estadoBusquedaBloques = EstadoBusqueda.Inactiva
+            ultimaFila = null
             mostrarBusqueda = false
         } else {
             mostrarBusqueda = true
         }
     }
+    BackHandler(enabled = mostrarBusqueda) { alternarBusqueda() }
 
-    // Si ya no hay archivo con lectura por ventanas, o la detección dice que la codificación no es
-    // compatible, se cancela y reinicia la búsqueda en curso (y el panel no puede quedar abierto sin archivo).
-    LaunchedEffect(busquedaAccesible, charsetBusqueda) {
-        if (!busquedaAccesible) mostrarBusqueda = false
+    // Si ya no hay dónde buscar, el panel se cierra; si la codificación no es compatible, se cancela.
+    LaunchedEffect(busquedaAccesible, busquedaBloquesAccesible, charsetBusqueda) {
+        if (!busquedaAccesible && !busquedaBloquesAccesible) mostrarBusqueda = false
         if (!busquedaAccesible || charsetBusqueda == null) {
             onCancelarBusqueda()
             onReiniciarBusqueda()
@@ -801,8 +1141,7 @@ fun PantallaVisor(
     }
 
     // I6: Encontrada(linea, offset) desplaza UNA vez por resultado, con el mismo procedimiento de
-    // "Ir a línea". No se repite al recomponer ni al rotar (el offset ya desplazado se guarda), y un
-    // resultado solo desplaza si pertenece a la sesión actual. EncontradaSinLineaAun no desplaza.
+    // "Ir a línea". No se repite al recomponer ni al rotar, y solo si es de la sesión actual.
     LaunchedEffect(estadoBusqueda) {
         val e = estadoBusqueda
         if (e is EstadoBusqueda.Encontrada &&
@@ -814,64 +1153,106 @@ fun PantallaVisor(
         }
     }
 
-    // Solo los márgenes laterales (muescas, barra en horizontal) se aplican aquí; los de arriba y abajo
-    // los toman las barras, que así pintan su fondo bajo las barras del sistema.
+    // ---- K-ola5 (I5): números de línea ----
+    val conNumeros = textoActivo && estado.mostrandoLineas && mostrarNumerosDeLinea(esCodigo, numerosTxt)
+    val medidor = rememberTextMeasurer()
+    val densidad = LocalDensity.current
+    val digitos = anchoNumeroLinea(estado.totalLineas ?: estado.lineasConocidas)
+    val anchoNumero: Dp? = if (conNumeros) {
+        remember(digitos, ajustes.tamanoFuente, densidad) {
+            val px = medidor.measure(
+                "0".repeat(digitos),
+                TextStyle(fontFamily = FontFamily.Monospace, fontSize = ajustes.tamanoFuente.sp),
+            ).size.width
+            with(densidad) { px.toDp() }
+        }
+    } else {
+        null
+    }
+
+    val animEntrada = expandVertically(tween(MS_ANIMACION_BARRAS)) + fadeIn(tween(MS_ANIMACION_BARRAS))
+    val animSalida = shrinkVertically(tween(MS_ANIMACION_BARRAS)) + fadeOut(tween(MS_ANIMACION_BARRAS))
+    val esquema = MaterialTheme.colorScheme
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+            .background(esquema.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .statusBarsPadding(),
     ) {
-        BarraSuperior(
-            hayArchivo = hayArchivo,
-            buscarHabilitado = busquedaAccesible,
-            onBuscar = alternarBusqueda,
-            onAbrir = onAbrir,
-            onInformacion = { mostrarInformacion = true },
-            onAjustes = { mostrarAjustes = true },
-            menuConvertir = menuConvertir,
-            botonAnalisis = botonAnalisis,
-            menuHerramientas = menuHerramientas,
-        )
-
-        // Panel colapsable justo debajo de la barra superior y encima de la lista. Es un `if` propio:
-        // abrirlo o cerrarlo no reconstruye la lista (su estado de desplazamiento está elevado) ni la mueve.
-        if (mostrarBusqueda && busquedaAccesible) {
-            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                BarraBusqueda(
-                    consulta = consultaBusqueda,
-                    alCambiarConsulta = { consultaBusqueda = it },
-                    ignorarMayusculas = ignorarMayusculas,
-                    alCambiarIgnorar = { ignorarMayusculas = it },
-                    estado = estadoBusqueda,
-                    alBuscar = iniciarBusqueda,
-                    alSiguiente = irASiguiente,
-                    alCancelar = onCancelarBusqueda,
-                    busquedaHabilitada = charsetBusqueda != null,
-                    mensajeNoDisponible = if (charsetBusqueda == null) MENSAJE_BUSQUEDA_NO_DISPONIBLE else null,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        AnimatedVisibility(visible = visibles, enter = animEntrada, exit = animSalida) {
+            Column(modifier = Modifier.fillMaxWidth().background(esquema.surface)) {
+                BarraSuperiorLectura(
+                    nombre = nombreArchivo,
+                    alVolver = onVolver,
+                    buscarVisible = textoActivo || busquedaBloquesAccesible,
+                    buscarHabilitado = busquedaAccesible || busquedaBloquesAccesible,
+                    alBuscar = alternarBusqueda,
                 )
                 Separador()
+                // Panel justo debajo de la barra superior. Abrirlo no reconstruye la lista ni la mueve.
+                if (mostrarBusqueda && busquedaAccesible) {
+                    BarraBusqueda(
+                        consulta = consultaBusqueda,
+                        alCambiarConsulta = { consultaBusqueda = it },
+                        ignorarMayusculas = ignorarMayusculas,
+                        alCambiarIgnorar = { ignorarMayusculas = it },
+                        estado = estadoBusqueda,
+                        alBuscar = iniciarBusqueda,
+                        alSiguiente = irASiguiente,
+                        alCancelar = onCancelarBusqueda,
+                        busquedaHabilitada = charsetBusqueda != null,
+                        mensajeNoDisponible = if (charsetBusqueda == null) MENSAJE_BUSQUEDA_NO_DISPONIBLE else null,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    )
+                    if (estado.mostrandoLineas) {
+                        FilaIrALinea(
+                            campo = campo,
+                            onCampo = { nuevo -> campo = nuevo.filter { c -> c in '0'..'9' }.take(19) },
+                            mensaje = mensaje,
+                            onIr = irALinea,
+                        )
+                    }
+                    Separador()
+                } else if (mostrarBusqueda && busquedaBloquesAccesible) {
+                    BarraBusqueda(
+                        consulta = consultaBusqueda,
+                        alCambiarConsulta = { consultaBusqueda = it },
+                        ignorarMayusculas = ignorarMayusculas,
+                        alCambiarIgnorar = { ignorarMayusculas = it },
+                        estado = estadoBusquedaBloques,
+                        alBuscar = { buscarEnBloques(false) },
+                        alSiguiente = { buscarEnBloques(true) },
+                        alCancelar = {},
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        textoEncontrada = { "Encontrado en el bloque ${formatearMiles(it)}" },
+                    )
+                    Separador()
+                }
             }
         }
 
-        if (textoActivo && estado.mostrandoLineas) {
-            FilaIrALinea(
-                campo = campo,
-                onCampo = { nuevo -> campo = nuevo.filter { c -> c in '0'..'9' }.take(19) },
-                mensaje = mensaje,
-                onIr = irALinea,
-            )
-        }
-
+        val alternarBarras by rememberUpdatedState { barrasOcultas = !barrasOcultas }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .then(if (textoActivo && estado.mostrandoLineas) Modifier else Modifier.navigationBarsPadding()),
+                .background(esquema.background)
+                // Un toque (sin arrastre) fuera de botones y enlaces muestra u oculta las barras. Los
+                // hijos que lo consumen (botones, desplazamiento) lo cancelan.
+                .pointerInput(lectorPantallaActivo) {
+                    if (!lectorPantallaActivo) detectTapGestures(onTap = { alternarBarras() })
+                }
+                .testTag("area_lectura"),
         ) {
             when {
                 contenidoAlterno != null -> contenidoAlterno()
-                estado.sesionId == 0 -> PantallaVacia(onAbrir = onAbrir)
+                estado.sesionId == 0 -> Button(
+                    onClick = onAbrir,
+                    shape = FormaControl,
+                    modifier = Modifier.align(Alignment.Center),
+                ) { Text("Abrir archivo") }
                 estado.error -> MensajeCentrado("No se pudo abrir el archivo", esError = true)
                 estado.cargando -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 estado.sinLecturaPorVentanas -> {
@@ -883,13 +1264,13 @@ fun PantallaVisor(
                             Text(
                                 text = "Este origen no admite lectura por ventanas: se muestran solo los primeros 8 KiB.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = esquema.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             )
                             Text(
                                 text = MENSAJE_BUSQUEDA_NO_DISPONIBLE,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = esquema.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                             Text(
@@ -903,7 +1284,7 @@ fun PantallaVisor(
                                 color = colorTexto,
                                 fontSize = tamanoSp,
                                 lineHeight = interlineadoSp,
-                                fontFamily = familiaDe(ajustes.fuente),
+                                fontFamily = familiaLectura,
                             )
                         }
                     }
@@ -914,7 +1295,7 @@ fun PantallaVisor(
                     // Zona de lectura: sobre el fondo, padding horizontal de 16 dp y sin rayas alternas.
                     LazyColumn(
                         state = estadoLista,
-                        modifier = Modifier.fillMaxSize().then(fondoLectura),
+                        modifier = Modifier.fillMaxSize().then(fondoLectura).testTag("lista_lineas"),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                     ) {
                         items(count = cantidad) { indice ->
@@ -925,6 +1306,8 @@ fun PantallaVisor(
                                 lineaEnCache = lineaEnCache,
                                 ajustes = ajustes,
                                 colorTexto = colorTexto,
+                                familia = familiaLectura,
+                                anchoNumero = anchoNumero,
                             )
                         }
                     }
@@ -932,23 +1315,16 @@ fun PantallaVisor(
             }
         }
 
-        if (textoActivo && estado.mostrandoLineas) {
-            BarraEstado(estado = estado)
+        sobreBarraInferior?.invoke()
+
+        AnimatedVisibility(visible = visibles, enter = animEntrada, exit = animSalida) {
+            Column(modifier = Modifier.fillMaxWidth().background(esquema.surface)) {
+                Separador()
+                if (textoActivo && estado.mostrandoLineas) LineaEstado(estado = estado)
+                barraInferior?.invoke()
+            }
         }
-    }
-
-    if (mostrarInformacion && hayArchivo) {
-        PanelInformacion(estado = estado, onCerrar = { mostrarInformacion = false })
-    }
-
-    if (mostrarAjustes) {
-        PanelAjustesLectura(
-            ajustes = ajustes,
-            onCambio = onAjustesCambio,
-            onCerrar = { mostrarAjustes = false },
-            tema = tema,
-            onTema = onTemaCambio,
-        )
+        Spacer(modifier = Modifier.navigationBarsPadding())
     }
 }
 
@@ -961,200 +1337,6 @@ private fun Separador(modifier: Modifier = Modifier) {
             .height(1.dp)
             .background(MaterialTheme.colorScheme.outline),
     )
-}
-
-/**
- * Barra superior (56 dp, fondo superficie, línea inferior de 1 dp): logo y título a la izquierda;
- * a la derecha, las tres acciones que ya existían. Cada una conserva su texto accesible exacto
- * ("Abrir archivo", "Información", "Ajustes de lectura") y su comportamiento.
- */
-@Composable
-private fun BarraSuperior(
-    hayArchivo: Boolean,
-    buscarHabilitado: Boolean,
-    onBuscar: () -> Unit,
-    onAbrir: () -> Unit,
-    onInformacion: () -> Unit,
-    onAjustes: () -> Unit,
-    menuConvertir: (@Composable () -> Unit)? = null,
-    botonAnalisis: (@Composable () -> Unit)? = null,
-    menuHerramientas: (@Composable () -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .statusBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ALTO_BARRA_SUPERIOR)
-                .padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LogoGafas(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.onSurface)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleMedium, // Serif SemiBold 18 sp, letterSpacing 0,5 sp
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconoBarra(
-                descripcion = "Buscar en el archivo",
-                onClick = onBuscar,
-                enabled = buscarHabilitado,
-                dibujo = ::dibujarLupa,
-            )
-            botonAnalisis?.invoke()
-            menuConvertir?.invoke()
-            menuHerramientas?.invoke()
-            IconoBarra(descripcion = "Abrir archivo", onClick = onAbrir, dibujo = ::dibujarCarpeta)
-            IconoBarra(
-                descripcion = "Información",
-                onClick = onInformacion,
-                enabled = hayArchivo,
-                dibujo = ::dibujarInformacion,
-            )
-            IconoBarra(descripcion = "Ajustes de lectura", onClick = onAjustes, dibujo = ::dibujarAjustes)
-        }
-        Separador()
-    }
-}
-
-/**
- * Acción de la barra: glifo de línea fina (mismo trazo que el logo), dibujado con Canvas porque no
- * se agrega material-icons-extended ni se asume qué íconos trae la dependencia actual. El texto
- * accesible es [descripcion], igual al texto del botón que reemplaza.
- */
-@Composable
-private fun IconoBarra(
-    descripcion: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    dibujo: DrawScope.(color: Color, trazo: Stroke, u: Float) -> Unit,
-) {
-    val base = MaterialTheme.colorScheme.onSurface
-    val color = if (enabled) base else base.copy(alpha = 0.38f)
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.semantics { contentDescription = descripcion },
-    ) {
-        Canvas(modifier = Modifier.size(24.dp)) {
-            val u = size.width / 24f
-            dibujo(color, Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round), u)
-        }
-    }
-}
-
-/** Carpeta abierta (Abrir archivo). Rejilla de 24. */
-private fun dibujarCarpeta(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
-    val ruta = Path().apply {
-        moveTo(3f * u, 6f * u)
-        lineTo(9f * u, 6f * u)
-        lineTo(11f * u, 8.5f * u)
-        lineTo(21f * u, 8.5f * u)
-        lineTo(21f * u, 19f * u)
-        lineTo(3f * u, 19f * u)
-        close()
-    }
-    escena.drawPath(path = ruta, color = color, style = trazo)
-}
-
-/** Círculo con una "i" (Información). */
-private fun dibujarInformacion(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
-    escena.drawCircle(color = color, radius = 9f * u, center = Offset(12f * u, 12f * u), style = trazo)
-    escena.drawLine(color, Offset(12f * u, 11f * u), Offset(12f * u, 17f * u), strokeWidth = trazo.width, cap = StrokeCap.Round)
-    escena.drawCircle(color = color, radius = 1.1f * u, center = Offset(12f * u, 7.6f * u))
-}
-
-/** Dos reguladores (Ajustes de lectura). */
-private fun dibujarAjustes(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
-    fun linea(x1: Float, x2: Float, y: Float) =
-        escena.drawLine(color, Offset(x1 * u, y * u), Offset(x2 * u, y * u), strokeWidth = trazo.width, cap = StrokeCap.Round)
-    linea(4f, 6.8f, 8f); linea(11.2f, 20f, 8f)
-    linea(4f, 12.8f, 16f); linea(17.2f, 20f, 16f)
-    escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(9f * u, 8f * u), style = trazo)
-    escena.drawCircle(color = color, radius = 2.2f * u, center = Offset(15f * u, 16f * u), style = trazo)
-}
-
-/** Tres puntos verticales (Más herramientas). */
-private fun dibujarTresPuntos(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
-    for (y in listOf(5f, 12f, 19f)) escena.drawCircle(color = color, radius = 1.7f * u, center = Offset(12f * u, y * u))
-}
-
-/** Botón de tres puntos con la lista de herramientas que aplican al archivo abierto. */
-@Composable
-private fun MenuMasHerramientas(entradas: List<EntradaHerramienta>, alElegir: (EntradaHerramienta) -> Unit) {
-    var abierto by remember { mutableStateOf(false) }
-    Box {
-        IconoBarra(
-            descripcion = "Más herramientas",
-            onClick = { abierto = true },
-            modifier = Modifier.testTag("boton_mas_herramientas"),
-            dibujo = ::dibujarTresPuntos,
-        )
-        DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
-            for (entrada in entradas) {
-                DropdownMenuItem(
-                    text = { Text(entrada.etiqueta) },
-                    onClick = {
-                        abierto = false
-                        alElegir(entrada)
-                    },
-                    modifier = Modifier.testTag("menu_" + entrada.name.lowercase()),
-                )
-            }
-        }
-    }
-}
-
-/** Lupa (Buscar en el archivo). */
-private fun dibujarLupa(escena: DrawScope, color: Color, trazo: Stroke, u: Float) {
-    escena.drawCircle(color = color, radius = 5.8f * u, center = Offset(10.5f * u, 10.5f * u), style = trazo)
-    escena.drawLine(color, Offset(14.8f * u, 14.8f * u), Offset(20f * u, 20f * u), strokeWidth = trazo.width, cap = StrokeCap.Round)
-}
-
-/** Pantalla sin archivo: logo, nombre, lema, frase en cursiva y el botón "Abrir archivo" en acento. */
-@Composable
-private fun PantallaVacia(onAbrir: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        LogoGafas(modifier = Modifier.size(72.dp), color = MaterialTheme.colorScheme.onBackground)
-        Spacer(modifier = Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium, // Serif SemiBold 28 sp
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.vacio_lema),
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = stringResource(R.string.vacio_frase),
-            fontFamily = FontFamily.Serif,
-            fontStyle = FontStyle.Italic,
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(40.dp))
-        Button(onClick = onAbrir, shape = FormaControl) { Text("Abrir archivo") }
-    }
 }
 
 /** Mensajes existentes ("Archivo vacío", "No se pudo abrir el archivo"): mismo texto, estilo sobrio. */
@@ -1178,7 +1360,7 @@ private fun FilaIrALinea(
     onIr: () -> Unit,
 ) {
     val esquema = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = campo,
@@ -1197,7 +1379,7 @@ private fun FilaIrALinea(
                     unfocusedLabelColor = esquema.onSurfaceVariant,
                     cursorColor = esquema.primary,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag("campo_ir_a_linea"),
             )
             Spacer(modifier = Modifier.width(8.dp))
             TextButton(onClick = onIr, shape = FormaControl) { Text("Ir") }
@@ -1214,52 +1396,47 @@ private fun FilaIrALinea(
 }
 
 /**
- * Barra inferior de estado (fondo superficie, línea superior de 1 dp): estado del índice en
- * textoSec 13 sp y, mientras se indexa, una línea de progreso de 2 dp en acento. Mismos textos de antes.
+ * Estado del índice dentro de la barra inferior (textoSec 13 sp) y, mientras se indexa, una línea de
+ * progreso de 2 dp en acento. Mismos textos de antes.
  */
 @Composable
-private fun BarraEstado(estado: EstadoVisor) {
+private fun LineaEstado(estado: EstadoVisor) {
     val esquema = MaterialTheme.colorScheme
     Column(modifier = Modifier.fillMaxWidth()) {
-        Separador()
-        Column(modifier = Modifier.fillMaxWidth().background(esquema.surface).navigationBarsPadding()) {
-            if (!estado.indexadoCompleto) {
+        if (!estado.indexadoCompleto) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .semantics { progressBarRangeInfo = ProgressBarRangeInfo(estado.progreso, 0f..1f) },
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(estado.progreso, 0f..1f) },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(estado.progreso.coerceIn(0f, 1f))
-                            .fillMaxHeight()
-                            .background(esquema.primary),
-                    )
-                }
+                        .fillMaxWidth(estado.progreso.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .background(esquema.primary),
+                )
             }
-            Text(
-                text = if (estado.indexadoCompleto) {
-                    "Total: ${formatearNumero(estado.totalLineas ?: estado.lineasConocidas)} líneas"
-                } else {
-                    "Indexando… ${formatearNumero(estado.lineasConocidas)} líneas encontradas"
-                },
-                fontSize = 13.sp,
-                color = esquema.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
         }
+        Text(
+            text = if (estado.indexadoCompleto) {
+                "Total: ${formatearNumero(estado.totalLineas ?: estado.lineasConocidas)} líneas"
+            } else {
+                "Indexando… ${formatearNumero(estado.lineasConocidas)} líneas encontradas"
+            },
+            fontSize = 13.sp,
+            color = esquema.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
     }
 }
 
 /**
- * Panel "Información" (K-15): los seis campos del encargo, en este orden. Lee [estado] en vivo,
- * así que "Líneas" se actualiza mientras indexa; abrirlo no toca el índice ni la caché.
+ * Panel "Información" (K-15, K-ola5): nombre, tamaño y tipo; con información detallada, también los
+ * datos técnicos (MIME, codificación, saltos de línea y líneas).
  */
 @Composable
-private fun PanelInformacion(estado: EstadoVisor, onCerrar: () -> Unit) {
-    val info = estado.informacion
-    val calculando = "Calculando…"
+private fun PanelInformacion(datos: DatosInformacion, detallado: Boolean, onCerrar: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCerrar,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -1268,13 +1445,8 @@ private fun PanelInformacion(estado: EstadoVisor, onCerrar: () -> Unit) {
         tonalElevation = 0.dp,
         title = { Text("Información") },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                CampoInformacion("Nombre", info?.let { it.nombre ?: "desconocido" } ?: calculando)
-                CampoInformacion("Tamaño", info?.let { textoTamano(it.tamano) } ?: calculando)
-                CampoInformacion("Tipo MIME (proveedor)", info?.let { it.mime ?: "no informado" } ?: calculando)
-                CampoInformacion("Tipo detectado", info?.let { textoDeteccion(it.analisis) } ?: calculando)
-                CampoInformacion("Saltos en la muestra analizada", info?.let { textoSaltos(it.analisis) } ?: calculando)
-                CampoInformacion("Líneas", textoLineas(estado))
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).testTag("panel_informacion")) {
+                for ((etiqueta, valor) in camposInformacion(datos, detallado)) CampoInformacion(etiqueta, valor)
             }
         },
         confirmButton = { TextButton(onClick = onCerrar, shape = FormaControl) { Text("Cerrar") } },
@@ -1292,6 +1464,55 @@ private fun CampoInformacion(etiqueta: String, valor: String) {
         Text(text = valor, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+private const val CALCULANDO = "Calculando…"
+
+/** Información del visor de texto (K-15): lee [estado] en vivo, así "Líneas" crece mientras indexa. */
+private fun datosInformacionTexto(
+    estado: EstadoVisor,
+    nombre: String?,
+    formato: FormatoDocumento?,
+    esCodigo: Boolean,
+): DatosInformacion {
+    val info = estado.informacion
+    val tipo = nombreTipo(formato) + if (esCodigo) " · código" else ""
+    return DatosInformacion(
+        basicos = listOf(
+            "Nombre" to (info?.let { it.nombre ?: nombre ?: "desconocido" } ?: CALCULANDO),
+            "Tamaño" to (info?.let { textoTamano(it.tamano) } ?: CALCULANDO),
+            "Tipo" to tipo,
+        ),
+        tecnicos = listOf(
+            "Tipo MIME (proveedor)" to (info?.let { it.mime ?: "no informado" } ?: CALCULANDO),
+            "Tipo detectado" to (info?.let { textoDeteccion(it.analisis) } ?: CALCULANDO),
+            "Saltos en la muestra analizada" to (info?.let { textoSaltos(it.analisis) } ?: CALCULANDO),
+            "Líneas" to textoLineas(estado),
+        ),
+    )
+}
+
+/** Información de un documento con formato o un PDF: lo que informa el proveedor del archivo. */
+private fun datosInformacionDocumento(
+    meta: MetadatosArchivo?,
+    nombre: String?,
+    formato: FormatoDocumento?,
+    ruta: RutaVista,
+): DatosInformacion = DatosInformacion(
+    basicos = listOf(
+        "Nombre" to (meta?.nombre ?: nombre ?: "desconocido"),
+        "Tamaño" to (meta?.let { textoTamano(it.tamanoProveedor) } ?: CALCULANDO),
+        "Tipo" to nombreTipo(formato),
+    ),
+    tecnicos = listOf(
+        "Tipo MIME (proveedor)" to (meta?.let { it.mime ?: "no informado" } ?: CALCULANDO),
+        "Formato detectado" to (formato?.name ?: "no reconocido"),
+        "Vista" to when (ruta) {
+            RutaVista.BLOQUES -> "Con formato (vista de bloques)"
+            RutaVista.PDF -> "Visor de PDF"
+            else -> "Otra"
+        },
+    ),
+)
 
 /** Bytes exactos (solo dígitos, para compararlos con `stat -c %s`) y su forma legible. */
 private fun textoTamano(bytes: Long?): String =
@@ -1338,9 +1559,7 @@ private fun textoSaltos(analisis: AnalisisMuestra?): String {
 }
 
 private fun textoLineas(e: EstadoVisor): String = when {
-    // DESVIACIÓN D1 (K-15, registrada para revisión posterior de la coordinadora): sin lectura por
-    // ventanas no hay índice, y el encargo solo define "N" y "al menos N (indexando…)". Se muestra
-    // este texto para no mostrar nunca "al menos 0 (indexando…)".
+    // DESVIACIÓN D1 (K-15): sin lectura por ventanas no hay índice.
     e.sinLecturaPorVentanas -> "no disponible (origen sin lectura por ventanas)"
     e.indexadoCompleto -> formatearNumero(e.totalLineas ?: e.lineasConocidas)
     else -> "al menos ${formatearNumero(e.lineasConocidas)} (indexando…)"
@@ -1352,9 +1571,8 @@ private val ESTILO_NEGRITA = SpanStyle(fontWeight = FontWeight.Bold)
 /**
  * Texto de una fila (K-18). Sin biónica es el mismo texto de siempre (con el aviso de línea truncada).
  * Con biónica agrega negrita a los rangos de [rangosNegrita] calculados solo sobre los primeros
- * [MAX_CARACTERES_BIONICA] caracteres de la línea (límite con
- * [limiteBionica], que no deja un par sustituto partido). El aviso de truncado nunca se resalta y el
- * texto no se modifica: solo se agregan estilos.
+ * [MAX_CARACTERES_BIONICA] caracteres de la línea. El aviso de truncado nunca se resalta y el texto no
+ * se modifica: solo se agregan estilos.
  */
 private fun textoDeFila(linea: Linea?, bionica: Boolean): AnnotatedString {
     if (linea == null) return AnnotatedString(" ")
@@ -1370,7 +1588,11 @@ private fun textoDeFila(linea: Linea?, bionica: Boolean): AnnotatedString {
     }
 }
 
-/** Una fila: pide su línea a la caché (fuera del hilo principal); mientras llega, queda vacía. */
+/**
+ * Una fila: pide su línea a la caché (fuera del hilo principal); mientras llega, queda vacía.
+ * K-ola5: con [anchoNumero] muestra el número de línea a la izquierda (monoespaciada, color secundario,
+ * ancho fijo). El número no se lee con TalkBack: solo es una guía visual.
+ */
 @Composable
 private fun FilaLinea(
     idSesion: Int,
@@ -1379,9 +1601,9 @@ private fun FilaLinea(
     lineaEnCache: (Int, Long) -> Linea?,
     ajustes: AjustesLectura,
     colorTexto: Color,
+    familia: FontFamily,
+    anchoNumero: Dp? = null,
 ) {
-    // Valor inicial: la línea si ya está en caché (consulta sin leer del archivo). Solo si no está
-    // se pide en segundo plano y la fila queda vacía mientras llega.
     // K-18: las claves son solo (idSesion, numero); los ajustes NO van aquí para que cambiar la
     // presentación no vuelva a pedir la línea al archivo.
     val linea by produceState<Linea?>(lineaEnCache(idSesion, numero), idSesion, numero) {
@@ -1390,17 +1612,44 @@ private fun FilaLinea(
         }
     }
     val actual = linea
-    // K-18: la biónica se calcula aquí, dentro de la fila, y LazyColumn solo compone las visibles; no
-    // se precalcula para el resto ni se guarda en la caché. Se rehace solo si cambia la línea o el modo.
     val texto = remember(actual, ajustes.lecturaBionica) { textoDeFila(actual, ajustes.lecturaBionica) }
-    Text(
-        text = texto,
-        modifier = Modifier.fillMaxWidth(),
-        color = colorTexto,
-        fontSize = ajustes.tamanoFuente.sp,
-        lineHeight = (ajustes.tamanoFuente * ajustes.interlineado).sp,
-        fontFamily = familiaDe(ajustes.fuente),
-    )
+    val tamano = ajustes.tamanoFuente.sp
+    val alto = (ajustes.tamanoFuente * ajustes.interlineado).sp
+    if (anchoNumero == null) {
+        Text(
+            text = texto,
+            modifier = Modifier.fillMaxWidth(),
+            color = colorTexto,
+            fontSize = tamano,
+            lineHeight = alto,
+            fontFamily = familia,
+        )
+    } else {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = numero.toString(),
+                modifier = Modifier
+                    .width(anchoNumero)
+                    // Sin texto accesible; solo la etiqueta de prueba.
+                    .clearAndSetSemantics { testTag = "numero_linea" },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = tamano,
+                lineHeight = alto,
+                fontFamily = FontFamily.Monospace,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = texto,
+                modifier = Modifier.weight(1f),
+                color = colorTexto,
+                fontSize = tamano,
+                lineHeight = alto,
+                fontFamily = familia,
+            )
+        }
+    }
 }
 
 @Preview(showBackground = true)
@@ -1414,6 +1663,7 @@ fun PantallaVisorPreview() {
             obtenerLinea = { _, n -> Linea(n, "Línea de ejemplo $n", false) },
             lineaEnCache = { _, n -> Linea(n, "Línea de ejemplo $n", false) },
             prepararSalto = { _, _ -> },
+            nombreArchivo = "ejemplo.txt",
         )
     }
 }
