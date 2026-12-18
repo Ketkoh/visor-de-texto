@@ -74,9 +74,10 @@ import io.github.cake.visordetexto.core.documento.Separador
 import io.github.cake.visordetexto.core.documento.Tabla
 import io.github.cake.visordetexto.core.documento.Tramo
 import io.github.cake.visordetexto.core.pdf.AVISO_FIDELIDAD_PDF
+import io.github.cake.visordetexto.ui.theme.familiaDe
 
 /** Tamaño y color con que se dibuja el texto; sale de los ajustes de lectura (K-18). */
-private class EstiloLectura(val tamano: Float, val interlineado: Float, val color: Color)
+private class EstiloLectura(val tamano: Float, val interlineado: Float, val color: Color, val familia: FontFamily)
 
 private val ANCHO_CELDA = 160.dp
 private const val MAX_AVISOS_VISIBLES = 50
@@ -106,7 +107,7 @@ private fun factorEncabezado(nivel: Int): Float = when (nivel) {
 
 /**
  * Vista de bloques de un [Documento] (K-44): una fila por bloque. Respeta el tamaño de fuente y el
- * interlineado de [ajustes]. [colorTexto] y [colorFondo] se usan en alto contraste; con
+ * interlineado de [ajustes] y su fuente (K-47; el código sigue en monoespaciada). [colorTexto] y [colorFondo] se usan en alto contraste; con
  * `Color.Unspecified` se usan los del tema.
  */
 @Composable
@@ -121,7 +122,7 @@ fun VistaBloques(
     val filasVista = filas ?: remember(documento) { prepararFilas(documento) }
     val desplazamientos = remember(filasVista) { HashMap<Int, ScrollState>() }
     val color = if (colorTexto == Color.Unspecified) MaterialTheme.colorScheme.onBackground else colorTexto
-    val estilo = EstiloLectura(ajustes.tamanoFuente.toFloat(), ajustes.interlineado, color)
+    val estilo = EstiloLectura(ajustes.tamanoFuente.toFloat(), ajustes.interlineado, color, familiaDe(ajustes.fuente))
     val fondo = if (colorFondo == Color.Unspecified) Modifier else Modifier.background(colorFondo)
     LazyColumn(
         modifier = modifier.fillMaxSize().then(fondo).testTag("vista_bloques"),
@@ -160,7 +161,7 @@ private fun TextoEstilado(
         fontSize = tamano.sp,
         lineHeight = (tamano * e.interlineado).sp,
         fontWeight = if (negrita) FontWeight.Bold else null,
-        fontFamily = if (monoespaciado) FontFamily.Monospace else null,
+        fontFamily = if (monoespaciado) FontFamily.Monospace else e.familia,
         softWrap = ajustarLinea,
     )
 }

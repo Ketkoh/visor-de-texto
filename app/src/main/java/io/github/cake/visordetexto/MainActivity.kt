@@ -134,9 +134,10 @@ import io.github.cake.visordetexto.ui.BotonAnalisis
 import io.github.cake.visordetexto.ui.MenuConvertir
 import io.github.cake.visordetexto.ui.PanelAnalisis
 import io.github.cake.visordetexto.ui.PanelAjustesLectura
-import io.github.cake.visordetexto.ui.theme.ModoTema
+import io.github.cake.visordetexto.ui.theme.Tema
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
 import io.github.cake.visordetexto.ui.theme.esTemaOscuro
+import io.github.cake.visordetexto.ui.theme.familiaDe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -224,8 +225,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // K-35: tras rotar o reabrir se vuelve a leer de las preferencias; el cambio desde el panel
             // actualiza este estado (efecto inmediato, sin reiniciar) y además se guarda.
-            var modoTema by remember { mutableStateOf(preferenciaTema.cargar()) }
-            val oscuro = esTemaOscuro(modoTema)
+            var tema by remember { mutableStateOf(preferenciaTema.cargar()) }
+            val oscuro = esTemaOscuro(tema)
 
             // Barras del sistema coherentes con el tema elegido (no con el del sistema): íconos claros
             // sobre fondo oscuro e íconos oscuros sobre fondo claro. Las barras son transparentes y la
@@ -241,7 +242,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
 
-            VisorDeTextoTheme(modo = modoTema) {
+            VisorDeTextoTheme(tema = tema) {
                 // Los márgenes del sistema los resuelve PantallaVisor, para que las barras pinten bajo ellos.
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -256,9 +257,9 @@ class MainActivity : ComponentActivity() {
                         metadatosVm = metadatosVm,
                         edicionVm = edicionVm,
                         onAbrirUri = ::abrirDocumento,
-                        modoTema = modoTema,
-                        onModoTemaCambio = { nuevo ->
-                            modoTema = nuevo
+                        tema = tema,
+                        onTemaCambio = { nuevo ->
+                            tema = nuevo
                             preferenciaTema.guardar(nuevo)
                         },
                     )
@@ -310,8 +311,8 @@ private fun VisorApp(
     metadatosVm: MetadatosViewModel,
     edicionVm: EdicionViewModel,
     onAbrirUri: (Uri) -> Unit,
-    modoTema: ModoTema,
-    onModoTemaCambio: (ModoTema) -> Unit,
+    tema: Tema,
+    onTemaCambio: (Tema) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val estado by visor.estado.collectAsState()
@@ -483,7 +484,7 @@ private fun VisorApp(
             alCancelar = { avisoPdfVisible = false },
         )
     }
-    val altoContraste = if (ajustes.altoContraste) coloresAltoContraste(esTemaOscuro(modoTema)) else null
+    val altoContraste = if (ajustes.altoContraste) coloresAltoContraste(esTemaOscuro(tema)) else null
     val contenidoAlterno: (@Composable () -> Unit)? = if (estadoDoc is EstadoDocumento.Texto) {
         null
     } else {
@@ -571,8 +572,8 @@ private fun VisorApp(
         prepararSalto = visor::prepararSalto,
         ajustes = ajustes,
         onAjustesCambio = ajustesVm::actualizar,
-        modoTema = modoTema,
-        onModoTemaCambio = onModoTemaCambio,
+        tema = tema,
+        onTemaCambio = onTemaCambio,
         estadoBusqueda = estadoBusqueda,
         onBuscar = visor::buscarTexto,
         onSiguiente = visor::siguienteCoincidencia,
@@ -637,8 +638,8 @@ fun PantallaVisor(
     prepararSalto: (Int, Long) -> Unit,
     ajustes: AjustesLectura = AjustesLectura(),
     onAjustesCambio: ((AjustesLectura) -> AjustesLectura) -> Unit = {},
-    modoTema: ModoTema = ModoTema.SISTEMA,
-    onModoTemaCambio: (ModoTema) -> Unit = {},
+    tema: Tema = Tema.SISTEMA,
+    onTemaCambio: (Tema) -> Unit = {},
     estadoBusqueda: EstadoBusqueda = EstadoBusqueda.Inactiva,
     onBuscar: (String, Charset, Boolean) -> Unit = { _, _, _ -> },
     onSiguiente: () -> Unit = {},
@@ -718,7 +719,7 @@ fun PantallaVisor(
     // K-35: el par (negro/blanco) sigue al tema elegido en la app (Sistema, Claro u Oscuro), no solo al
     // del sistema. No cambia botones, campos ni diálogos. Ningún ajuste entra en las claves de
     // produceState: cambiarlos no vuelve a leer el archivo.
-    val temaOscuro = esTemaOscuro(modoTema)
+    val temaOscuro = esTemaOscuro(tema)
     val colores = if (ajustes.altoContraste) coloresAltoContraste(temaOscuro) else null
     val colorTexto = if (colores != null) Color(colores.texto) else Color.Unspecified
     val fondoLectura = if (colores != null) Modifier.background(Color(colores.fondo)) else Modifier
@@ -902,6 +903,7 @@ fun PantallaVisor(
                                 color = colorTexto,
                                 fontSize = tamanoSp,
                                 lineHeight = interlineadoSp,
+                                fontFamily = familiaDe(ajustes.fuente),
                             )
                         }
                     }
@@ -944,8 +946,8 @@ fun PantallaVisor(
             ajustes = ajustes,
             onCambio = onAjustesCambio,
             onCerrar = { mostrarAjustes = false },
-            modoTema = modoTema,
-            onModoTema = onModoTemaCambio,
+            tema = tema,
+            onTema = onTemaCambio,
         )
     }
 }
@@ -1397,6 +1399,7 @@ private fun FilaLinea(
         color = colorTexto,
         fontSize = ajustes.tamanoFuente.sp,
         lineHeight = (ajustes.tamanoFuente * ajustes.interlineado).sp,
+        fontFamily = familiaDe(ajustes.fuente),
     )
 }
 

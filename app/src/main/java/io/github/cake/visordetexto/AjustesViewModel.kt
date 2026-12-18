@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import io.github.cake.visordetexto.android.AjustesRepositorio
 import io.github.cake.visordetexto.core.AjustesLectura
+import io.github.cake.visordetexto.core.FuenteLectura
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,8 @@ class AjustesViewModel(application: Application) : AndroidViewModel(application)
     fun cambiarAltoContraste(activo: Boolean) = actualizar { it.copy(altoContraste = activo) }
 
     fun cambiarLecturaBionica(activa: Boolean) = actualizar { it.copy(lecturaBionica = activa) }
+
+    fun cambiarFuente(fuente: FuenteLectura) = actualizar { it.copy(fuente = fuente) }
 
     /**
      * Aplica [cambio] al estado actual, normaliza el resultado y, si difiere del actual, lo publica y

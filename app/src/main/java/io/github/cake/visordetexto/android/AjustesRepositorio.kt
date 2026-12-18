@@ -3,6 +3,7 @@ package io.github.cake.visordetexto.android
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.cake.visordetexto.core.AjustesLectura
+import io.github.cake.visordetexto.core.FuenteLectura
 
 /**
  * Persistencia de los ajustes de lectura (K-18 / RF-09) en SharedPreferences privadas.
@@ -26,7 +27,7 @@ class AjustesRepositorio(private val preferencias: SharedPreferences) {
         contexto.applicationContext.getSharedPreferences(NOMBRE_ARCHIVO, Context.MODE_PRIVATE),
     )
 
-    /** Lee los cuatro ajustes guardados (o los valores por defecto) y los normaliza. */
+    /** Lee los ajustes guardados (o los valores por defecto) y los normaliza. */
     fun cargar(): AjustesLectura {
         val porDefecto = AjustesLectura()
         return AjustesLectura(
@@ -42,11 +43,14 @@ class AjustesRepositorio(private val preferencias: SharedPreferences) {
             lecturaBionica = leerOPorDefecto(porDefecto.lecturaBionica) {
                 preferencias.getBoolean(CLAVE_LECTURA_BIONICA, porDefecto.lecturaBionica)
             },
+            fuente = leerOPorDefecto(porDefecto.fuente) {
+                FuenteLectura.desdeTexto(preferencias.getString(CLAVE_FUENTE, null))
+            },
         ).normalizado()
     }
 
     /**
-     * Guarda los cuatro ajustes en una sola edición (se escriben juntos o ninguno). Se guardan ya
+     * Guarda los ajustes en una sola edición (se escriben juntos o ninguno). Se guardan ya
      * normalizados, para que el archivo no contenga valores fuera de rango o de paso.
      */
     fun guardar(ajustes: AjustesLectura) {
@@ -56,6 +60,7 @@ class AjustesRepositorio(private val preferencias: SharedPreferences) {
             .putFloat(CLAVE_INTERLINEADO, a.interlineado)
             .putBoolean(CLAVE_ALTO_CONTRASTE, a.altoContraste)
             .putBoolean(CLAVE_LECTURA_BIONICA, a.lecturaBionica)
+            .putString(CLAVE_FUENTE, a.fuente.nombreGuardado)
             .apply()
     }
 
@@ -73,5 +78,6 @@ class AjustesRepositorio(private val preferencias: SharedPreferences) {
         const val CLAVE_INTERLINEADO = "interlineado"
         const val CLAVE_ALTO_CONTRASTE = "alto_contraste"
         const val CLAVE_LECTURA_BIONICA = "lectura_bionica"
+        const val CLAVE_FUENTE = "fuente_lectura"
     }
 }
