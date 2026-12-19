@@ -2,6 +2,8 @@ package io.github.cake.visordetexto.core.zip
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.SequenceInputStream
 import java.nio.charset.StandardCharsets
 import java.util.zip.CRC32
 import java.util.zip.Deflater
@@ -260,5 +262,88 @@ class K49ZipSeguridadTest {
         assertEquals("archivo", nombreVisibleDe("/"))
         assertEquals("carpeta", nombreVisibleDe("a/carpeta/"))
         assertEquals(255, nombreVisibleDe("x".repeat(400) + ".txt").length)
+    }
+
+    /** Flujo sintético de ceros: no ocupa memoria. */
+    private class Ceros(private var falta: Long) : InputStream() {
+        override fun read(): Int = if (falta > 0) { falta--; 0 } else -1
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (falta <= 0) return -1
+            val n = minOf(len.toLong(), falta).toInt()
+            java.util.Arrays.fill(b, off, off + n, 0)
+            falta -= n
+            return n
+        }
+        override fun skip(n: Long): Long {
+            val k = minOf(n, falta)
+            falta -= k
+            return k
+        }
+    }
+
+    @Test
+    fun K49_extractor_entradaPequenaDetrasDeUnaStoredDe60MiB() {
+        val grande = 60L * 1024 * 1024
+        val bloque = ByteArray(1 shl 16)
+        val crcGrande = CRC32().also { c -> var f = grande; while (f > 0) { val k = minOf(f, bloque.size.toLong()).toInt(); c.update(bloque, 0, k); f -= k } }.value
+        val nGrande = "grande.bin".toByteArray()
+        val a = K49Armador()
+        a.local(nGrande, 0, 0, crcGrande, grande, grande, ByteArray(0))
+        val parte1 = a.o.toByteArray()
+        a.o.reset()
+        val off2 = parte1.size + grande
+        a.local(NOM_A, 0, 0, k49Crc(BUENO), 5, 5, BUENO)
+        val cd = off2 + a.o.size()
+        val inicioDir = a.o.size()
+        a.central(nGrande, 0, 0, crcGrande, grande, grande, 0)
+        a.central(NOM_A, 0, 0, k49Crc(BUENO), 5, 5, off2)
+        a.fin(2, (a.o.size() - inicioDir).toLong(), cd)
+        val parte3 = a.o.toByteArray()
+        fun flujo(): InputStream =
+            SequenceInputStream(SequenceInputStream(ByteArrayInputStream(parte1), Ceros(grande)), ByteArrayInputStream(parte3))
+        val indice = leerIndiceZip(flujo())
+        assertTrue("$indice", indice is ResultadoIndice.Exito)
+        val obj = (indice as ResultadoIndice.Exito).entradas.first { it.nombre == "a.txt" }
+        assertEquals(off2, obj.offsetLocal)
+        val salida = ByteArrayOutputStream()
+        val r = extraerEntrada(flujo(), obj, salida)
+        assertEquals(ResultadoExtraccion.Exito(5, k49Crc(BUENO)), r)
+        assertEquals("bueno", salida.toString("UTF-8"))
+    }
+
+    @Test
+    fun K49_extractor_flujoQueTerminaAntesDelOffsetDaDanado() {
+        val a = K49Armador()
+        a.local(NOM_A, 0, 0, k49Crc(BUENO), 5, 5, BUENO)
+        val cd = a.o.size().toLong()
+        a.central(NOM_A, 0, 0, k49Crc(BUENO), 5, 5, 0)
+        a.fin(1, a.o.size() - cd, cd)
+        val zip = a.o.toByteArray()
+        val obj = (leerIndiceZip(ByteArrayInputStream(zip)) as ResultadoIndice.Exito).entradas[0].copy(offsetLocal = 1_000)
+        val r = extraerEntrada(ByteArrayInputStream(zip), obj, ByteArrayOutputStream())
+        assertEquals(ResultadoExtraccion.Error(CodigoErrorExtraccion.DANADO, MOTIVO_NO_COINCIDE_ZIP), r)
+    }
+
+    @Test
+    fun K49_extractor_marcaUtf8NoImportaSiElNombreEsAscii() {
+        // Central con marca UTF-8 y local sin ella (y al reves): nombre ASCII, se acepta.
+        for ((flagsLocal, flagsCentral) in listOf(0 to 0x800, 0x800 to 0)) {
+            val a = K49Armador()
+            a.local(NOM_A, flagsLocal, 0, k49Crc(BUENO), 5, 5, BUENO)
+            val cd = a.o.size().toLong()
+            a.central(NOM_A, flagsCentral, 0, k49Crc(BUENO), 5, 5, 0)
+            a.fin(1, a.o.size() - cd, cd)
+            val (r, salida) = k49Probar(a.o.toByteArray(), "a.txt")
+            assertEquals(ResultadoExtraccion.Exito(5, k49Crc(BUENO)), r)
+            assertEquals("bueno", salida)
+        }
+        // Con bytes no ASCII la marca debe coincidir.
+        val nUtf = "\u00e9.txt".toByteArray(StandardCharsets.UTF_8)
+        val b = K49Armador()
+        b.local(nUtf, 0, 0, k49Crc(BUENO), 5, 5, BUENO)
+        val cd = b.o.size().toLong()
+        b.central(nUtf, 0x800, 0, k49Crc(BUENO), 5, 5, 0)
+        b.fin(1, b.o.size() - cd, cd)
+        k49EsDanado(k49Probar(b.o.toByteArray(), "\u00e9.txt").first)
     }
 }

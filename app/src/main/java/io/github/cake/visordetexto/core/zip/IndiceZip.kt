@@ -39,9 +39,9 @@ data class EntradaZip(
     val cifrado: Boolean,
     val metodo: Int,
     val observaciones: List<String>,
-    val offsetLocal: Long = 0,
-    val crc32: Long = 0,
-    val utf8: Boolean = true,
+    val offsetLocal: Long,
+    val crc32: Long,
+    val utf8: Boolean,
 )
 
 /** Resultado de leer el índice (directorio central) de un ZIP. */

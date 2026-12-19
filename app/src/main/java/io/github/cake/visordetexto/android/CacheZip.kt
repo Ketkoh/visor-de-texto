@@ -48,6 +48,8 @@ sealed interface ResultadoCache {
  *    archivos más antiguos.
  *  - Un solo candado cubre extraer, podar y limpiar, así que la poda nunca borra el parcial de otra extracción.
  *
+ * Debe usarse una sola instancia por app, y extraer y limpiar se llaman fuera del hilo principal.
+ *
  * @param cacheDir carpeta de caché de la app (`context.cacheDir`).
  */
 class CacheZip(

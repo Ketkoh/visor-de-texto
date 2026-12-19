@@ -215,8 +215,10 @@ class K49ZipNavegableTest {
     @Test
     fun K49_extractor_limiteDeBytesComprimidos() {
         val ruido = ByteArray(200_000).also { java.util.Random(7).nextBytes(it) }
-        val zip = k49Zip("a.bin" to ruido, "b.txt" to k49Texto("fin"))
-        val r = k49Extraer(zip, k49Entrada(zip, "b.txt"), LimitesExtraccion(maxBytesComprimidos = 50_000))
+        val zip = k49Zip("b.txt" to k49Texto("fin"), "a.bin" to ruido)
+        // El tope cuenta solo los bytes comprimidos de la propia entrada (lo saltado hasta su offset no cuenta).
+        val r = k49Extraer(zip, k49Entrada(zip, "a.bin"), LimitesExtraccion(maxBytesComprimidos = 50_000))
+        assertTrue(k49Extraer(zip, k49Entrada(zip, "b.txt"), LimitesExtraccion(maxBytesComprimidos = 1_000)) is ResultadoExtraccion.Exito)
         assertTrue("$r", r is ResultadoExtraccion.Error)
         assertEquals(CodigoErrorExtraccion.LIMITE_EXCEDIDO, (r as ResultadoExtraccion.Error).codigo)
     }

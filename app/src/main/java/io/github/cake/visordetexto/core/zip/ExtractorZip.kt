@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
  *
  * @property maxBytesArchivo máximo de bytes REALES descomprimidos de la entrada (no lo que diga la cabecera).
  * @property maxRazonCompresion razón máxima descomprimido/comprimido de la entrada (se aplica desde 1 MiB).
- * @property maxBytesComprimidos máximo de bytes que se consumen del ZIP: los saltados hasta la entrada más los suyos.
+ * @property maxBytesComprimidos máximo de bytes comprimidos de la propia entrada (el salto hasta su offset no cuenta).
  */
 data class LimitesExtraccion(
     val maxBytesArchivo: Long = 20L * 1024 * 1024,
@@ -94,7 +94,7 @@ private fun escribir(salida: OutputStream, b: ByteArray, n: Int) {
 
 private fun noCoincide() = FalloExtraccion(CodigoErrorExtraccion.DANADO, MOTIVO_NO_COINCIDE_ZIP)
 
-/** Salta exactamente [n] bytes sin descomprimir nada; los bytes saltados cuentan contra el tope. */
+/** Salta exactamente [n] bytes (lectura secuencial, sin descomprimir nada); si el flujo termina antes, el ZIP no coincide con su índice. */
 private fun saltar(entrada: InputStream, n: Long) {
     var falta = n
     while (falta > 0) {
@@ -182,8 +182,9 @@ private fun extraer(
     if (objetivo.sinComprimir > limites.maxBytesArchivo) throw excedeArchivo(limites)
     if (objetivo.offsetLocal < 0) throw noCoincide()
 
+    // El salto es lectura secuencial acotada por el offset del índice: no descomprime nada y no cuenta contra el tope.
+    saltar(entrada, objetivo.offsetLocal)
     val contada = EntradaContada(entrada, limites.maxBytesComprimidos)
-    saltar(contada, objetivo.offsetLocal)
 
     // Cabecera local: se valida con los bytes crudos antes de dársela a ZipInputStream.
     val fija = try { leerExacto(contada, 30) } catch (e: EOFException) { throw noCoincide() }
@@ -198,7 +199,9 @@ private fun extraer(
     val nombreLocal = try { leerExacto(contada, largoNombre) } catch (e: EOFException) { throw noCoincide() }
     val esperado = objetivo.nombre.toByteArray(if (objetivo.utf8) StandardCharsets.UTF_8 else CODIFICACION_ZIP_CLASICA)
     if (!nombreLocal.contentEquals(esperado)) throw noCoincide()
-    if (((flagsLocal and 0x800) != 0) != objetivo.utf8) throw noCoincide()
+    // La marca UTF-8 solo importa si el nombre tiene bytes no ASCII: en ASCII puro ambas codificaciones coinciden.
+    val soloAscii = esperado.all { it >= 0 }
+    if (!soloAscii && ((flagsLocal and 0x800) != 0) != objetivo.utf8) throw noCoincide()
 
     val inicio = contada.consumidos
     val zip = ZipInputStream(
