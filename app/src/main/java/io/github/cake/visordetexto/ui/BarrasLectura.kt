@@ -87,6 +87,8 @@ fun BarraSuperiorLectura(
     buscarHabilitado: Boolean,
     alBuscar: () -> Unit,
     modifier: Modifier = Modifier,
+    // K-ola6: dentro de un ZIP la flecha vuelve a la carpeta o al ZIP, no al inicio.
+    descripcionVolver: String = "Volver al inicio",
 ) {
     Row(
         modifier = modifier
@@ -96,7 +98,7 @@ fun BarraSuperiorLectura(
             .testTag("barra_superior_lectura"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconoBarra(descripcion = "Volver al inicio", onClick = alVolver, dibujo = ::dibujarVolver)
+        IconoBarra(descripcion = descripcionVolver, onClick = alVolver, dibujo = ::dibujarVolver)
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = nombre ?: "Archivo sin nombre",

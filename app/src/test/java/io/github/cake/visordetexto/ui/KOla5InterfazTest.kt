@@ -47,7 +47,8 @@ class KOla5InterfazTest {
         assertEquals(
             listOf(
                 Herramienta.CONVERTIR, Herramienta.GUARDAR_PDF, Herramienta.REPARAR,
-                Herramienta.METADATOS, Herramienta.EDITAR, Herramienta.INFORMACION,
+                // K-ola6: "Guardar copia del archivo" va después de Editar (no disponible fuera de un ZIP).
+                Herramienta.METADATOS, Herramienta.EDITAR, Herramienta.GUARDAR_COPIA_ZIP, Herramienta.INFORMACION,
             ),
             hoja.map { it.herramienta },
         )
@@ -55,9 +56,9 @@ class KOla5InterfazTest {
 
     @Test
     fun KOla5_hoja_siempreMuestraLaListaCompletaAunqueNadaEsteDisponible() {
-        // PDF: casi nada aplica, pero la hoja sigue mostrando las seis filas (opacas con motivo).
+        // PDF: casi nada aplica, pero la hoja sigue mostrando las siete filas (opacas con motivo; K-ola6 sumó una).
         val hoja = herramientasDeHoja(estadoHerramientas(RutaVista.PDF, FormatoDocumento.PDF, false, null))
-        assertEquals(6, hoja.size)
+        assertEquals(7, hoja.size)
         for (e in hoja.filter { !it.disponible }) assertNotNull(e.motivo)
     }
 

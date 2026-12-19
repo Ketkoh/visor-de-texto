@@ -1,7 +1,26 @@
 package io.github.cake.visordetexto
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import io.github.cake.visordetexto.android.esElOrigen
+import io.github.cake.visordetexto.android.mismoArchivo
+import io.github.cake.visordetexto.ui.AccionEnlace
+import io.github.cake.visordetexto.ui.AvisoVistaPagina
+import io.github.cake.visordetexto.ui.BarraVerExplorador
+import io.github.cake.visordetexto.ui.DialogoEnlace
+import io.github.cake.visordetexto.ui.ExploradorZip
+import io.github.cake.visordetexto.ui.MENSAJE_PAGINA_FALLO
+import io.github.cake.visordetexto.ui.MENSAJE_SIN_APP_ENLACE
+import io.github.cake.visordetexto.ui.ModoHtml
+import io.github.cake.visordetexto.ui.OrdenZip
+import io.github.cake.visordetexto.ui.SelectorVistaHtml
+import io.github.cake.visordetexto.ui.VistaPaginaHtml
+import io.github.cake.visordetexto.ui.accionEnlace
+import io.github.cake.visordetexto.ui.textoAvisosPagina
+import io.github.cake.visordetexto.ui.tituloDesdeZip
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
@@ -238,17 +257,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var metadatosVm: MetadatosViewModel
     private lateinit var edicionVm: EdicionViewModel
     private lateinit var inicioVm: InicioViewModel
+    private lateinit var zipVm: ExploradorZipViewModel
+
+    /** K-ola6: origen de la apertura en curso (lo usa [abrirSinConfirmar] tras confirmar el editor). */
+    private var origenEnCurso: OrigenApertura = OrigenApertura.EXTERNO
 
     /**
      * K-44: punto único de apertura (selector, recientes e intents). El enrutador decide si el archivo
      * va al visor de texto, al visor de PDF o a la vista de bloques.
      *
      * K-ola5: antes de cambiar de archivo se guarda la posición del actual; [origen] decide si la
-     * apertura se registra en recientes (solo selector y recientes; nunca VIEW/SEND).
+     * apertura se registra en recientes (solo selector y recientes; nunca VIEW/SEND ni archivos de un ZIP).
      */
     private fun abrirDocumento(uri: Uri?, origen: OrigenApertura = OrigenApertura.EXTERNO, posicion: Long = 0L) {
         inicioVm.guardarPosicionActual()
         inicioVm.antesDeAbrir(uri, origen, posicion)
+        origenEnCurso = origen
         // K-24: con cambios sin guardar en el editor se pide confirmación antes de abrir otro archivo.
         if (uri != null && edicionVm.hayCambios()) {
             edicionVm.pedirConfirmacionAbrir(uri)
@@ -264,13 +288,30 @@ class MainActivity : ComponentActivity() {
         narradorVm.detener()
         metadatosVm.cerrar()
         inicioVm.anotarPosicion(null, null)
+        // K-ola6: un archivo que no sale del ZIP cierra el ZIP (y limpia la caché) antes de mostrarse.
+        if (origenEnCurso != OrigenApertura.ZIP) zipVm.cerrar()
         documentoVm.abrir(
             uri,
             alTexto = visor::abrirArchivo,
             alPdf = pdfVm::abrir,
             alSalirDeTexto = visor::cerrarArchivo,
             alSalirDePdf = pdfVm::cerrar,
+            nombre = uri?.let(zipVm::nombrePara),
         )
+    }
+
+    /**
+     * K-ola6: desde un archivo extraído (o desde la raíz de un ZIP que salió de otro) vuelve al explorador del
+     * ZIP, en la carpeta en que estaba. Si no hay ZIP al que volver, vuelve al inicio.
+     */
+    private fun volverAlZip() {
+        val nivel = zipVm.volverAlZip() ?: return volverAlInicio()
+        abrirDocumento(nivel.uri, OrigenApertura.ZIP)
+    }
+
+    /** K-ola6: abre en el visor normal un archivo recién extraído de un ZIP (no se registra en recientes). */
+    private fun abrirExtraido(uri: Uri) {
+        abrirDocumento(uri, OrigenApertura.ZIP)
     }
 
     /** K-ola5: cierra el archivo abierto (sin escribir nada) y vuelve a la pantalla de inicio. */
@@ -281,6 +322,8 @@ class MainActivity : ComponentActivity() {
         edicionVm.cerrar()
         narradorVm.detener()
         metadatosVm.cerrar()
+        // K-ola6: volver al inicio cierra el ZIP y limpia la caché en segundo plano.
+        zipVm.cerrar()
         documentoVm.abrir(
             null,
             alTexto = { visor.cerrarArchivo() },
@@ -300,6 +343,8 @@ class MainActivity : ComponentActivity() {
         metadatosVm = ViewModelProvider(this)[MetadatosViewModel::class.java]
         edicionVm = ViewModelProvider(this)[EdicionViewModel::class.java]
         inicioVm = ViewModelProvider(this)[InicioViewModel::class.java]
+        // K-ola6: dueño de la única instancia de CacheZip de la app.
+        zipVm = ViewModelProvider(this)[ExploradorZipViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
         // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
@@ -310,6 +355,8 @@ class MainActivity : ComponentActivity() {
         // Tras una rotación savedInstanceState != null: el ViewModel ya tiene el archivo abierto.
         if (savedInstanceState == null) {
             inicioVm.limpiarAlIniciar()
+            // K-ola6 (Z4): la caché de archivos extraídos se borra al iniciar, en segundo plano.
+            zipVm.limpiarAlIniciar()
             procesarIntentExterno(intent)
         } else {
             inicioVm.refrescar()
@@ -346,8 +393,11 @@ class MainActivity : ComponentActivity() {
                         metadatosVm = metadatosVm,
                         edicionVm = edicionVm,
                         inicioVm = inicioVm,
+                        zipVm = zipVm,
                         preferencias = preferenciasInterfaz,
                         onAbrirUri = ::abrirDocumento,
+                        onVolverAlZip = ::volverAlZip,
+                        onAbrirExtraido = ::abrirExtraido,
                         onContinuarApertura = ::abrirSinConfirmar,
                         onVolverInicio = ::volverAlInicio,
                         onInformacionDetallada = ::aplicarInformacionDetallada,
@@ -368,6 +418,7 @@ class MainActivity : ComponentActivity() {
         documentoVm.informacionDetallada = detallado
         metadatosVm.informacionDetallada = detallado
         edicionVm.informacionDetallada = detallado
+        zipVm.informacionDetallada = detallado
     }
 
     override fun onStop() {
@@ -429,8 +480,11 @@ private fun VisorApp(
     metadatosVm: MetadatosViewModel,
     edicionVm: EdicionViewModel,
     inicioVm: InicioViewModel,
+    zipVm: ExploradorZipViewModel,
     preferencias: PreferenciasInterfaz,
     onAbrirUri: (Uri, OrigenApertura, Long) -> Unit,
+    onVolverAlZip: () -> Unit,
+    onAbrirExtraido: (Uri) -> Unit,
     onContinuarApertura: (Uri) -> Unit,
     onVolverInicio: () -> Unit,
     onInformacionDetallada: (Boolean) -> Unit,
@@ -467,10 +521,46 @@ private fun VisorApp(
 
     // K-44: guardar una conversión (el MIME va en cada pedido).
     val guardarConversion = remember { mutableStateOf(FormatoDocumento.TXT) }
+    val snackbar = remember { SnackbarHostState() }
+    val alcance = rememberCoroutineScope()
+
+    // ---- K-ola6: ZIP navegable ----
+    val pilaZip by zipVm.pila.collectAsState()
+    val extraido by zipVm.extraido.collectAsState()
+    val extrayendo by zipVm.extrayendo.collectAsState()
+    val mensajeZip by zipVm.mensaje.collectAsState()
+    val copiaPendiente by zipVm.copiaPendiente.collectAsState()
+    val archivoActual by documentoVm.archivo.collectAsState()
+    // ZIP original del archivo extraído que se muestra: también se protege al guardar (además de la caché).
+    val zipOriginal = extraido?.takeIf { archivoActual?.uri == it.uri }?.uriZip
+    /**
+     * Ejecuta [accion] con el destino elegido salvo que sea el ZIP original del archivo extraído (comparando el
+     * texto y, en IO, la identidad con [mismoArchivo]). En ese caso no escribe ni borra nada. Fuera de un ZIP
+     * llama a [accion] directamente.
+     */
+    val conDestinoProtegido: (Uri, () -> Unit, (Uri) -> Unit) -> Unit = { destino, alRechazar, accion ->
+        val zipUri = zipOriginal
+        if (zipUri == null) {
+            accion(destino)
+        } else {
+            alcance.launch {
+                val mismo = withContext(Dispatchers.IO) {
+                    esElOrigen(destino, zipUri) || mismoArchivo(resolver, destino, zipUri) == true
+                }
+                if (mismo) {
+                    alRechazar()
+                    snackbar.showSnackbar(MENSAJE_ZIP_ORIGINAL)
+                } else {
+                    accion(destino)
+                }
+            }
+        }
+    }
+
     val guardarDocumento = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            documentoVm.guardar(uri, guardarConversion.value)
+            conDestinoProtegido(uri, {}) { documentoVm.guardar(it, guardarConversion.value) }
         }
     }
     var avisoPdfVisible by rememberSaveable { mutableStateOf(false) }
@@ -488,8 +578,6 @@ private fun VisorApp(
             guardarDocumento.launch(SolicitudGuardado(mime, nombreSalida(listo?.nombre, formato)))
         }
     }
-    val snackbar = remember { SnackbarHostState() }
-    val alcance = rememberCoroutineScope()
     // K-ola5 (P4): un guardado con avisos en modo básico dice "(con avisos)" y ofrece "Ver".
     var detalleGuardado by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(mensajeDoc) {
@@ -518,13 +606,36 @@ private fun VisorApp(
     val guardarReparado = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            documentoVm.repararTxt(uri)
+            conDestinoProtegido(uri, {}) { documentoVm.repararTxt(it) }
         }
     }
     val guardarCopiaSinMetadatos = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            metadatosVm.guardarCopia(uri)
+            conDestinoProtegido(uri, {}) { metadatosVm.guardarCopia(it) }
+        }
+    }
+    // K-ola6 (Z3): copia de un archivo del ZIP; el selector se lanza una sola vez por copia pendiente.
+    val guardarCopiaZip = rememberLauncherForActivityResult(contratoGuardado) { uri ->
+        if (uri != null) {
+            recordarDestino(uri)
+            zipVm.guardarCopia(uri)
+        } else {
+            zipVm.cancelarCopia()
+        }
+    }
+    LaunchedEffect(copiaPendiente) {
+        val p = copiaPendiente
+        if (p != null && !p.lanzada) {
+            zipVm.copiaLanzada()
+            guardarCopiaZip.launch(SolicitudGuardado(p.mime, p.nombre))
+        }
+    }
+    LaunchedEffect(mensajeZip) {
+        mensajeZip?.let {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(it)
+            zipVm.mensajeMostrado()
         }
     }
     LaunchedEffect(mensajeMetadatos) {
@@ -542,7 +653,11 @@ private fun VisorApp(
     }
     // K-ola5: un archivo abierto con el selector o desde recientes se registra al terminar de clasificarse.
     LaunchedEffect(archivo) {
-        archivo?.let { inicioVm.archivoAbierto(it.uri, it.nombre, it.formato?.name) }
+        archivo?.let {
+            inicioVm.archivoAbierto(it.uri, it.nombre, it.formato?.name)
+            // K-ola6: el explorador decide si es un ZIP (nuevo, el mismo o uno de adentro) o si cierra el ZIP.
+            zipVm.archivoMostrado(it.uri, it.formato, it.nombre)
+        }
     }
 
     // K-24 / K-25: editor mínimo con copia y revisión ortográfica.
@@ -554,7 +669,7 @@ private fun VisorApp(
     val guardarCopiaEditada = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            edicionVm.guardarCopia(uri)
+            conDestinoProtegido(uri, edicionVm::cancelarGuardado) { edicionVm.guardarCopia(it) }
         } else {
             edicionVm.cancelarGuardado()
         }
@@ -603,7 +718,64 @@ private fun VisorApp(
 
     // K-ola5 (I3): disponibilidad de todas las herramientas, con su motivo.
     val tamanoArchivo = if (rutaVista == RutaVista.TEXTO) estado.informacion?.tamano else null
-    val estadosHerramientas = estadoHerramientas(rutaVista, archivo?.formato, hayOriginalReparado, tamanoArchivo)
+    // K-ola6: el archivo mostrado salió de un ZIP (habilita "Guardar copia del archivo").
+    val desdeZip = zipOriginal != null
+    val estadosHerramientas = estadoHerramientas(rutaVista, archivo?.formato, hayOriginalReparado, tamanoArchivo, desdeZip)
+
+    // ---- K-ola6: explorador ZIP y vista de página HTML ----
+    val nivelZip = pilaZip.lastOrNull()
+    val esZipListo = listo != null && listo.formato == FormatoDocumento.ZIP && nivelZip?.uri == listo.uri
+    var verComoTabla by rememberSaveable(listo?.uri?.toString()) { mutableStateOf(false) }
+    val explorando = esZipListo && !verComoTabla && nivelZip != null
+    var filtroVisible by rememberSaveable(nivelZip?.uri?.toString(), nivelZip?.ruta) { mutableStateOf(false) }
+    var filtroZip by rememberSaveable(nivelZip?.uri?.toString(), nivelZip?.ruta) { mutableStateOf("") }
+    var ordenZip by rememberSaveable { mutableStateOf(OrdenZip.NOMBRE) }
+
+    val estadoPagina by documentoVm.pagina.collectAsState()
+    val esHtmlListo = listo != null && listo.formato == FormatoDocumento.HTML
+    var modoHtml by rememberSaveable(listo?.uri?.toString()) { mutableStateOf(ModoHtml.TEXTO) }
+    val enPagina = esHtmlListo && modoHtml == ModoHtml.PAGINA
+    var enlacePendiente by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(enPagina) {
+        if (enPagina) documentoVm.prepararPagina() else enlacePendiente = null
+    }
+    LaunchedEffect(estadoPagina, enPagina) {
+        val p = estadoPagina
+        if (enPagina && p is EstadoPaginaHtml.NoDisponible) {
+            modoHtml = ModoHtml.TEXTO
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(p.motivo)
+        }
+    }
+    val alFallarPagina: () -> Unit = {
+        modoHtml = ModoHtml.TEXTO
+        enlacePendiente = null
+        documentoVm.descartarPagina()
+        alcance.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(MENSAJE_PAGINA_FALLO)
+        }
+    }
+    val contextoApp = LocalContext.current
+    enlacePendiente?.let { url ->
+        DialogoEnlace(
+            url = url,
+            alCopiar = {
+                enlacePendiente = null
+                copiarAlPortapapeles(contextoApp, url)
+                alcance.launch { snackbar.showSnackbar("Enlace copiado") }
+            },
+            alAbrir = {
+                enlacePendiente = null
+                val motivo = abrirEnlaceFuera(contextoApp, url)
+                if (motivo != null) alcance.launch { snackbar.showSnackbar(motivo) }
+            },
+            alCancelar = { enlacePendiente = null },
+        )
+    }
+    extrayendo?.let { nombre ->
+        DialogoExtrayendo(nombre = nombre, alCancelar = zipVm::cancelarExtraccion)
+    }
     var hojaVisible by rememberSaveable { mutableStateOf(false) }
     var informacionVisible by rememberSaveable { mutableStateOf(false) }
     var mostrarAjustes by rememberSaveable { mutableStateOf(false) }
@@ -639,6 +811,7 @@ private fun VisorApp(
                 narradorVm.detener()
                 edicionVm.abrir(it)
             }
+            Herramienta.GUARDAR_COPIA_ZIP -> zipVm.pedirCopiaDelExtraido()
             Herramienta.INFORMACION -> informacionVisible = true
             Herramienta.LEER_EN_VOZ_ALTA -> leerEnVozAlta()
         }
@@ -712,15 +885,49 @@ private fun VisorApp(
         null
     } else {
         {
-            ContenidoDocumento(
-                estado = estadoDoc,
-                ajustes = ajustes,
-                visorPdf = pdfVm,
-                alAbrirComoTexto = { uri -> documentoVm.abrirComoTexto(uri, visor::abrirArchivo) },
-                colorTexto = altoContraste?.let { Color(it.texto) } ?: Color.Unspecified,
-                colorFondo = altoContraste?.let { Color(it.fondo) } ?: Color.Unspecified,
-                estadoBloques = estadoBloques,
-            )
+            val nivel = nivelZip
+            when {
+                // K-ola6 (Z1): un ZIP se muestra como explorador de carpetas; la tabla queda en "Ver como tabla".
+                explorando && nivel != null -> ExploradorZip(
+                    nombreZip = nivel.nombre,
+                    ruta = nivel.ruta,
+                    indice = nivel.indice,
+                    filtroVisible = filtroVisible,
+                    filtro = filtroZip,
+                    alCambiarFiltro = { filtroZip = it },
+                    alCerrarFiltro = {
+                        filtroVisible = false
+                        filtroZip = ""
+                    },
+                    orden = ordenZip,
+                    alCambiarOrden = { ordenZip = it },
+                    alIrA = zipVm::irA,
+                    alAbrir = { e -> zipVm.abrirEntrada(e) { uri, _ -> onAbrirExtraido(uri) } },
+                    alGuardarCopia = zipVm::pedirCopiaDeEntrada,
+                    alVerComoTabla = { verComoTabla = true },
+                )
+                // K-ola6 (H1): vista de página del HTML en el WebView aislado de K-50.
+                enPagina -> ContenidoPaginaHtml(
+                    estado = estadoPagina,
+                    tamanoLetraSp = ajustes.tamanoFuente.toFloat(),
+                    alTocarEnlace = { enlacePendiente = it },
+                    alFallar = alFallarPagina,
+                )
+                else -> Column(Modifier.fillMaxSize()) {
+                    if (esZipListo && verComoTabla) BarraVerExplorador(alVolver = { verComoTabla = false })
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        ContenidoDocumento(
+                            estado = estadoDoc,
+                            ajustes = ajustes,
+                            visorPdf = pdfVm,
+                            alAbrirComoTexto = { uri -> documentoVm.abrirComoTexto(uri, visor::abrirArchivo) },
+                            colorTexto = altoContraste?.let { Color(it.texto) } ?: Color.Unspecified,
+                            colorFondo = altoContraste?.let { Color(it.fondo) } ?: Color.Unspecified,
+                            estadoBloques = estadoBloques,
+                        )
+                    }
+                }
+            }
         }
     }
     // K-07r: botón y panel "Análisis". El panel solo existe con un resultado; no bloquea la vista.
@@ -806,8 +1013,26 @@ private fun VisorApp(
         }
         onDispose { }
     }
+    // K-ola6: dentro de un ZIP, Atrás (y la flecha) sube una carpeta; desde un archivo extraído (o la raíz de un
+    // ZIP que salió de otro) vuelve al ZIP, en la misma carpeta; en la raíz hace lo de siempre (inicio).
+    val volver: () -> Unit = {
+        when {
+            explorando && nivelZip != null && nivelZip.ruta.isNotEmpty() -> zipVm.subir()
+            zipVm.hayZipAnterior() -> onVolverAlZip()
+            else -> onVolverInicio()
+        }
+    }
+    val descripcionVolver = when {
+        explorando && nivelZip != null && nivelZip.ruta.isNotEmpty() -> "Subir a la carpeta anterior"
+        extraido != null -> "Volver a ${extraido?.nombreZip}"
+        pilaZip.size > 1 -> "Volver a ${pilaZip[pilaZip.size - 2].nombre}"
+        else -> "Volver al inicio"
+    }
+    val tituloVisor = extraido?.let { tituloDesdeZip(it.nombreVisible, it.nombreZip) }
+        ?: nivelZip?.takeIf { esZipListo && it.contenedor != null }?.let { tituloDesdeZip(it.nombre, it.contenedor!!) }
+        ?: archivo?.nombre ?: estado.informacion?.nombre
     // Atrás en el modo lectura vuelve al inicio (el panel de búsqueda, si está abierto, se cierra antes).
-    BackHandler(enabled = !enInicio && editando == null) { onVolverInicio() }
+    BackHandler(enabled = !enInicio && editando == null) { volver() }
 
     Box(modifier = modifier.fillMaxSize()) {
         ConmutadorEditorVisor(
@@ -874,8 +1099,25 @@ private fun VisorApp(
                         onSiguiente = visor::siguienteCoincidencia,
                         onCancelarBusqueda = visor::cancelarBusqueda,
                         onReiniciarBusqueda = visor::reiniciarBusqueda,
-                        nombreArchivo = archivo?.nombre ?: estado.informacion?.nombre,
-                        onVolver = onVolverInicio,
+                        nombreArchivo = tituloVisor,
+                        onVolver = volver,
+                        descripcionVolver = descripcionVolver,
+                        debajoBarraSuperior = if (esHtmlListo) {
+                            { SelectorVistaHtml(modo = modoHtml, alCambiar = { modoHtml = it }) }
+                        } else {
+                            null
+                        },
+                        // Explorador: Buscar filtra la carpeta actual. Página: Buscar deshabilitado (la búsqueda
+                        // trabaja sobre el texto de los bloques, en la vista Texto).
+                        buscarPropio = when {
+                            explorando -> BuscarPropio(true) {
+                                if (filtroVisible) filtroZip = ""
+                                filtroVisible = !filtroVisible
+                            }
+                            enPagina -> BuscarPropio(false) {}
+                            else -> null
+                        },
+                        barrasFijas = enPagina,
                         barraInferior = {
                             BarraInferiorLectura(
                                 leer = leer,
@@ -902,7 +1144,7 @@ private fun VisorApp(
                             )
                         },
                         lectorPantallaActivo = lectorPantallaActivo,
-                        filasBusqueda = listo?.filas,
+                        filasBusqueda = if (explorando || enPagina) null else listo?.filas,
                         estadoListaBloques = estadoBloques,
                         esCodigo = esCodigo,
                         numerosTxt = numerosTxt,
@@ -1024,6 +1266,14 @@ fun PantallaVisor(
     // Cambia con cada archivo: las barras vuelven a verse al abrir otro.
     claveArchivo: String? = null,
     alCambiarVisibilidadBarras: (Boolean) -> Unit = {},
+    // K-ola6: descripción de la flecha (dentro de un ZIP vuelve a la carpeta o al ZIP, no al inicio).
+    descripcionVolver: String = "Volver al inicio",
+    // K-ola6: fila debajo de la barra superior (selector "Texto | Página"); se oculta junto con las barras.
+    debajoBarraSuperior: (@Composable () -> Unit)? = null,
+    // K-ola6: Buscar propio de la vista (filtro del explorador ZIP, o deshabilitado en la vista Página).
+    buscarPropio: BuscarPropio? = null,
+    // K-ola6: true = las barras quedan visibles y un toque no las oculta (vista Página: el WebView recibe los toques).
+    barrasFijas: Boolean = false,
 ) {
     val textoActivo = contenidoAlterno == null
     var campo by rememberSaveable { mutableStateOf("") }
@@ -1049,7 +1299,7 @@ fun PantallaVisor(
 
     // K-ola5: barras. Empiezan visibles con cada archivo; con lector de pantalla no se ocultan.
     var barrasOcultas by rememberSaveable(claveArchivo) { mutableStateOf(false) }
-    val visibles = barrasVisibles(barrasOcultas, lectorPantallaActivo)
+    val visibles = barrasVisibles(barrasOcultas, lectorPantallaActivo || barrasFijas)
     LaunchedEffect(visibles) { alCambiarVisibilidadBarras(visibles) }
 
     // Al abrir un archivo distinto: volver al inicio y limpiar el mensaje. La comparación con
@@ -1256,11 +1506,13 @@ fun PantallaVisor(
                 BarraSuperiorLectura(
                     nombre = nombreArchivo,
                     alVolver = onVolver,
-                    buscarVisible = textoActivo || busquedaBloquesAccesible,
-                    buscarHabilitado = busquedaAccesible || busquedaBloquesAccesible,
-                    alBuscar = alternarBusqueda,
+                    buscarVisible = buscarPropio != null || textoActivo || busquedaBloquesAccesible,
+                    buscarHabilitado = buscarPropio?.habilitado ?: (busquedaAccesible || busquedaBloquesAccesible),
+                    alBuscar = buscarPropio?.alBuscar ?: alternarBusqueda,
+                    descripcionVolver = descripcionVolver,
                 )
                 Separador()
+                debajoBarraSuperior?.invoke()
                 // Panel justo debajo de la barra superior. Abrirlo no reconstruye la lista ni la mueve.
                 if (mostrarBusqueda && busquedaAccesible) {
                     BarraBusqueda(
@@ -1327,8 +1579,8 @@ fun PantallaVisor(
                 // frena el desplazamiento por inercia no cuenta: se mira al bajar el dedo, en la pasada
                 // Initial (antes de que la lista detenga la inercia), y tampoco cuenta si el desplazamiento
                 // terminó hace menos de MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS (R1).
-                .pointerInput(lectorPantallaActivo) {
-                    if (!lectorPantallaActivo) {
+                .pointerInput(lectorPantallaActivo, barrasFijas) {
+                    if (!lectorPantallaActivo && !barrasFijas) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             val alterna = registroDesplazamiento.toqueAlterna(desplazandose(), SystemClock.uptimeMillis())
@@ -1909,6 +2161,93 @@ private data class ObjetivoHorizontal(
     val consulta: String,
     val ignorarMayusculas: Boolean,
 )
+
+/**
+ * K-ola6: Buscar propio de una vista que no usa la búsqueda de texto ni la de bloques. [habilitado] false deja
+ * el botón visible pero deshabilitado (vista Página de un HTML); [alBuscar] lo maneja la vista (filtro del
+ * explorador ZIP).
+ */
+data class BuscarPropio(val habilitado: Boolean, val alBuscar: () -> Unit)
+
+/** K-ola6: mensaje cuando el destino elegido es el ZIP del que salió el archivo mostrado. */
+private const val MENSAJE_ZIP_ORIGINAL = "No se puede sobrescribir el ZIP original"
+
+/** K-ola6 (H2): copia [url] al portapapeles del sistema. */
+private fun copiarAlPortapapeles(contexto: Context, url: String) {
+    val gestor = contexto.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    gestor.setPrimaryClip(ClipData.newPlainText("Enlace", url))
+}
+
+/**
+ * K-ola6 (H2): abre [url] fuera de la app, solo después del diálogo. http y https con ACTION_VIEW y
+ * CATEGORY_BROWSABLE; mailto con ACTION_SENDTO. Nunca usa Intent.parseUri. Devuelve el motivo para el
+ * Snackbar si no se pudo abrir, o null si se abrió.
+ */
+private fun abrirEnlaceFuera(contexto: Context, url: String): String? {
+    val destino = Uri.parse(url)
+    val intent = when (accionEnlace(url)) {
+        AccionEnlace.NAVEGADOR -> Intent(Intent.ACTION_VIEW, destino).addCategory(Intent.CATEGORY_BROWSABLE)
+        AccionEnlace.CORREO -> Intent(Intent.ACTION_SENDTO, destino)
+        AccionEnlace.NO_PERMITIDO -> return "Este tipo de enlace no se abre desde la aplicación."
+    }
+    return try {
+        contexto.startActivity(intent)
+        null
+    } catch (e: ActivityNotFoundException) {
+        MENSAJE_SIN_APP_ENLACE
+    } catch (e: SecurityException) {
+        MENSAJE_SIN_APP_ENLACE
+    }
+}
+
+/** K-ola6 (Z2): "Extrayendo…" con Cancelar (el resultado de la extracción cancelada se descarta). */
+@Composable
+private fun DialogoExtrayendo(nombre: String, alCancelar: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = alCancelar,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        title = { Text("Extrayendo…") },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("dialogo_extrayendo")) {
+                CircularProgressIndicator()
+                Spacer(Modifier.width(16.dp))
+                Text(nombre)
+            }
+        },
+        confirmButton = { TextButton(onClick = alCancelar, shape = FormaControl) { Text("Cancelar") } },
+    )
+}
+
+/**
+ * K-ola6 (H1): contenido de la vista Página: aviso compacto con sus conteos y "(i)", y la página en el WebView
+ * aislado de K-50. Mientras se prepara, un indicador.
+ */
+@Composable
+private fun ContenidoPaginaHtml(
+    estado: EstadoPaginaHtml,
+    tamanoLetraSp: Float,
+    alTocarEnlace: (String) -> Unit,
+    alFallar: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().testTag("contenido_pagina_html")) {
+        when (estado) {
+            is EstadoPaginaHtml.Lista -> {
+                AvisoVistaPagina(textoAvisosPagina(estado.avisos))
+                VistaPaginaHtml(
+                    html = estado.html,
+                    tamanoLetraSp = tamanoLetraSp,
+                    alTocarEnlace = alTocarEnlace,
+                    alFallar = alFallar,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+            else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = "Preparando la vista de página" })
+            }
+        }
+    }
+}
 
 /** K-ola5 (R2): margen a la derecha del texto más ancho en el código sin ajuste. */
 private val MARGEN_DERECHO_SIN_AJUSTE = 16.dp

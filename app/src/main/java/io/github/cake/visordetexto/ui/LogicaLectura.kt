@@ -43,6 +43,7 @@ fun temaAyudaDe(h: Herramienta): TemaAyuda? = when (h) {
     Herramienta.REPARAR, Herramienta.DESHACER_REPARACION -> TemaAyuda.REPARAR
     Herramienta.METADATOS -> TemaAyuda.METADATOS
     Herramienta.EDITAR -> TemaAyuda.EDITAR_COPIA
+    Herramienta.GUARDAR_COPIA_ZIP -> TemaAyuda.GUARDAR_COPIA_ZIP
     Herramienta.LEER_EN_VOZ_ALTA -> TemaAyuda.NARRADOR
     Herramienta.INFORMACION -> null
 }

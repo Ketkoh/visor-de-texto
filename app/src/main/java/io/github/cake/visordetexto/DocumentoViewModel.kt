@@ -37,6 +37,10 @@ import io.github.cake.visordetexto.core.documento.lectorPara
 import io.github.cake.visordetexto.core.documento.lectores.detectarFormatoZip
 import io.github.cake.visordetexto.core.documento.mensajeParaError
 import io.github.cake.visordetexto.core.documento.nombreSalida
+import io.github.cake.visordetexto.core.html.AvisosHtmlPagina
+import io.github.cake.visordetexto.core.html.HTML_TOPE_VISTA_PAGINA
+import io.github.cake.visordetexto.core.html.HtmlPreparado
+import io.github.cake.visordetexto.core.html.prepararHtmlParaPagina
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,6 +102,21 @@ sealed interface EstadoAnalisis {
 
     /** No se pudo analizar (falló la clasificación por E/S o el motor). Sin resultado. */
     data object NoDisponible : EstadoAnalisis
+}
+
+/** K-ola6: estado de la vista de página de un HTML (K-50). */
+sealed interface EstadoPaginaHtml {
+    /** No se pidió la vista de página (o se descartó al abrir otro archivo). */
+    data object Inactiva : EstadoPaginaHtml
+
+    /** Leyendo y preparando el HTML fuera del hilo principal. */
+    data object Preparando : EstadoPaginaHtml
+
+    /** HTML listo para el WebView aislado, con los conteos de lo que no se mostrará. */
+    class Lista(val html: String, val avisos: AvisosHtmlPagina) : EstadoPaginaHtml
+
+    /** La vista de página no se ofrece para este archivo; [motivo] es para el usuario. */
+    class NoDisponible(val motivo: String) : EstadoPaginaHtml
 }
 
 /**
@@ -167,6 +186,10 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
      * visor que ya no se usa: [alSalirDePdf] si el destino no es PDF y [alSalirDeTexto] si no es texto.
      * Si clasificar falla por E/S (IOException o SecurityException) el archivo sigue al visor de texto,
      * que informa su propio error; cualquier otro fallo (incluido un Error de la JVM) es DANADO.
+     *
+     * K-ola6: [nombre], si no es null, reemplaza al nombre que informa el proveedor. Se usa para los
+     * archivos extraídos de un ZIP (un `file://` de la caché no informa nombre): así se detecta el formato
+     * y se muestra el nombre que tenía dentro del ZIP.
      */
     fun abrir(
         uri: Uri?,
@@ -174,10 +197,12 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         alPdf: (Uri) -> Unit,
         alSalirDeTexto: () -> Unit = {},
         alSalirDePdf: () -> Unit = {},
+        nombre: String? = null,
     ) {
         trabajoApertura?.cancel()
         cancelarAnalisis()
         descartarReparacion()
+        descartarPagina()
         _archivo.value = null
         if (uri == null) {
             _estado.value = EstadoDocumento.Texto
@@ -189,7 +214,7 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         trabajoApertura = viewModelScope.launch {
             var falloEs = false
             val clasificado: Clasificado = try {
-                withContext(Dispatchers.IO) { clasificarYLeer(uri) }
+                withContext(Dispatchers.IO) { clasificarYLeer(uri, nombre) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -242,6 +267,78 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         lanzarAnalisis(uri, formatoSinLeer, null)
     }
 
+    // ---- K-ola6: vista de página de un HTML (K-50) ----
+
+    private val _pagina = MutableStateFlow<EstadoPaginaHtml>(EstadoPaginaHtml.Inactiva)
+
+    /** Estado de la vista de página del HTML abierto. */
+    val pagina: StateFlow<EstadoPaginaHtml> = _pagina.asStateFlow()
+
+    private var trabajoPagina: Job? = null
+
+    /** Uri del HTML al que corresponde [pagina]; solo hilo principal. */
+    private var uriPagina: Uri? = null
+
+    /**
+     * Prepara la vista de página del HTML mostrado (M3 del revisor de K-50: nunca en el hilo principal).
+     * Lee como máximo [HTML_TOPE_VISTA_PAGINA] + 1 bytes del origen, sin escribir en él, y llama a
+     * [prepararHtmlParaPagina] en Dispatchers.IO. Si ya está lista o en curso para el mismo archivo, no hace nada.
+     */
+    fun prepararPagina() {
+        val actual = _estado.value as? EstadoDocumento.Listo ?: return
+        if (actual.formato != FormatoDocumento.HTML) return
+        val p = _pagina.value
+        if (uriPagina == actual.uri && (p is EstadoPaginaHtml.Lista || p == EstadoPaginaHtml.Preparando)) return
+        trabajoPagina?.cancel()
+        uriPagina = actual.uri
+        _pagina.value = EstadoPaginaHtml.Preparando
+        val resolver = getApplication<Application>().contentResolver
+        trabajoPagina = viewModelScope.launch {
+            val resultado: EstadoPaginaHtml = try {
+                withContext(Dispatchers.IO) {
+                    val bytes = resolver.openInputStream(actual.uri)?.use { leerHasta(it, HTML_TOPE_VISTA_PAGINA + 1) }
+                    if (bytes == null) {
+                        EstadoPaginaHtml.NoDisponible("No se pudo leer el archivo.")
+                    } else {
+                        when (val r = prepararHtmlParaPagina(bytes)) {
+                            is HtmlPreparado.Listo -> EstadoPaginaHtml.Lista(r.html, r.avisos)
+                            is HtmlPreparado.NoDisponible -> EstadoPaginaHtml.NoDisponible(r.motivo)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                EstadoPaginaHtml.NoDisponible("El archivo necesita demasiada memoria para la vista de página.")
+            } catch (e: Throwable) {
+                EstadoPaginaHtml.NoDisponible("No se pudo leer el archivo.")
+            }
+            if (isActive && uriPagina == actual.uri) _pagina.value = resultado
+        }
+    }
+
+    /** Suelta la página preparada (al abrir otro archivo o tras un fallo de la vista de página). */
+    fun descartarPagina() {
+        trabajoPagina?.cancel()
+        trabajoPagina = null
+        uriPagina = null
+        _pagina.value = EstadoPaginaHtml.Inactiva
+    }
+
+    /** Lee como máximo [maximo] bytes de [entrada]. */
+    private fun leerHasta(entrada: InputStream, maximo: Int): ByteArray {
+        val salida = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (total < maximo) {
+            val n = entrada.read(buffer, 0, minOf(buffer.size, maximo - total))
+            if (n < 0) break
+            salida.write(buffer, 0, n)
+            total += n
+        }
+        return salida.toByteArray()
+    }
+
     /** Formato del archivo "demasiado grande" ofrecido para abrir como texto (solo hilo principal). */
     private var formatoSinLeer: FormatoDocumento? = null
 
@@ -283,9 +380,14 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     private class Clasificado(val estado: EstadoDocumento?, val formato: FormatoDocumento?, val nombre: String? = null)
 
     /** Devuelve el estado destino (null si el archivo debe ir al visor de texto) y el formato detectado. */
-    private fun clasificarYLeer(uri: Uri): Clasificado {
+    private fun clasificarYLeer(uri: Uri, nombreForzado: String?): Clasificado {
         val resolver = getApplication<Application>().contentResolver
-        val meta = MetadatosArchivo.consultar(resolver, uri)
+        val consultado = MetadatosArchivo.consultar(resolver, uri)
+        val meta = if (nombreForzado != null) {
+            MetadatosArchivo(nombreForzado, consultado.tamanoProveedor, consultado.mime)
+        } else {
+            consultado
+        }
         val cabecera = leerCabecera(resolver.openInputStream(uri))
         var formato = detectarFormato(meta.nombre, meta.mime, cabecera)
         if (esZip(cabecera)) {

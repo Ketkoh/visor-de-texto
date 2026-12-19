@@ -21,6 +21,9 @@ enum class TemaAyuda {
     INFORMACION_DETALLADA,
     TEMAS_Y_FUENTES,
     RECIENTES,
+    GUARDAR_COPIA_ZIP,
+    VISTA_PAGINA_HTML,
+    EXPLORADOR_ZIP,
 }
 
 object TextosAyuda {
@@ -166,6 +169,40 @@ object TextosAyuda {
             "Si un archivo se mueve o se borra, normalmente el sistema retira el acceso y desaparece de la lista; si sigue apareciendo y no se abre, quítalo a mano.",
     )
 
+    val GUARDAR_COPIA_ZIP = Ayuda(
+        titulo = "Guardar copia del archivo",
+        corto = "Guarda donde elijas una copia exacta del archivo que abriste desde un ZIP.",
+        detalle = "Para mostrar un archivo de un ZIP, la aplicación lo extrae a su memoria temporal, que solo ella puede leer. " +
+            "Cada archivo extraído puede pesar como máximo 20 MiB, y la memoria temporal se borra al cerrar el ZIP y al volver a abrir la aplicación. " +
+            "Esta herramienta copia ese archivo, byte por byte, al destino que eliges con el selector del sistema. " +
+            "El ZIP original no se modifica. " +
+            "Se extrae un solo nivel: los archivos de un ZIP que está dentro de otro ZIP no se pueden abrir ni guardar. " +
+            "Extraer no revisa si el archivo es peligroso; es reducción de riesgo frente a rutas engañosas y bombas de compresión, no una garantía.",
+    )
+
+    val VISTA_PAGINA_HTML = Ayuda(
+        titulo = "Vista de página",
+        corto = "Muestra el HTML con su diseño original, sin ejecutar scripts ni cargar nada de Internet.",
+        detalle = "La vista de página usa el componente web del sistema con JavaScript desactivado, sin acceso a los archivos del dispositivo y sin cargas externas: " +
+            "las imágenes, estilos y fuentes que vienen de fuera no se descargan, y solo se muestran los que van incrustados en el propio archivo. " +
+            "Los enlaces no se abren solos: al tocar uno, la aplicación muestra la dirección completa y pregunta si quieres copiarla o abrirla en otra app. " +
+            "Esto es reducción de riesgo, no una garantía: el componente web del sistema puede tener fallos propios y conviene mantenerlo actualizado. " +
+            "La página no aplica el tema oscuro ni las fuentes de la aplicación; se ve como la diseñó su autor, con el tamaño de letra de los ajustes. " +
+            "La búsqueda, la lectura en voz alta y el análisis usan siempre la vista Texto. " +
+            "Solo se ofrece para archivos HTML de hasta 5 MiB.",
+    )
+
+    val EXPLORADOR_ZIP = Ayuda(
+        titulo = "Explorador de ZIP",
+        corto = "Recorre las carpetas del ZIP y abre sus archivos sin descomprimir todo.",
+        detalle = "El explorador lee solo el índice del ZIP y muestra sus carpetas y archivos con su tamaño, su fecha y las observaciones de riesgo, como cifrado o posible bomba de compresión. " +
+            "Las entradas con rutas peligrosas, por ejemplo con dos puntos seguidos o una ruta absoluta, no se recrean como carpetas: se agrupan aparte y se marcan como advertencia. " +
+            "Al tocar un archivo, se extrae a la memoria temporal de la aplicación, con un tope de 20 MiB, y se abre con todas las herramientas del visor. " +
+            "Buscar filtra por nombre solo la carpeta que estás viendo; para buscar en todo el ZIP, usa \"Ver como tabla\" y luego Buscar. " +
+            "Solo se abre un nivel de ZIP dentro de otro. " +
+            "Son medidas de reducción de riesgo, no una garantía.",
+    )
+
     /** Todos los temas, en el orden del enum [TemaAyuda]. */
     val todos: Map<TemaAyuda, Ayuda> = linkedMapOf(
         TemaAyuda.ANALISIS to ANALISIS,
@@ -180,6 +217,9 @@ object TextosAyuda {
         TemaAyuda.INFORMACION_DETALLADA to INFORMACION_DETALLADA,
         TemaAyuda.TEMAS_Y_FUENTES to TEMAS_Y_FUENTES,
         TemaAyuda.RECIENTES to RECIENTES,
+        TemaAyuda.GUARDAR_COPIA_ZIP to GUARDAR_COPIA_ZIP,
+        TemaAyuda.VISTA_PAGINA_HTML to VISTA_PAGINA_HTML,
+        TemaAyuda.EXPLORADOR_ZIP to EXPLORADOR_ZIP,
     )
 
     /** Ayuda del [tema]. */
