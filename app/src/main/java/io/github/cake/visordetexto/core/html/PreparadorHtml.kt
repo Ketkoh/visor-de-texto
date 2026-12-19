@@ -39,9 +39,8 @@ sealed interface HtmlPreparado {
 
 private val HTML_OPCIONES = setOf(RegexOption.IGNORE_CASE)
 
-/** Inicio del documento tras el cual se antepone la CSP: espacios, comentarios y un doctype opcional. */
-private val HTML_RE_INICIO = Regex("^(?:\\s|<!--[\\s\\S]*?-->)*(?:<!doctype[^>]*>)?", HTML_OPCIONES)
 private val HTML_RE_HTTP_EQUIV = Regex("(?<![\\w-])http-equiv(?=[\\s=/>])", HTML_OPCIONES)
+private val HTML_RE_BASE = Regex("<base(?=[\\s/>])", HTML_OPCIONES)
 private val HTML_RE_SCRIPT = Regex("<script(?=[\\s/>])", HTML_OPCIONES)
 private val HTML_RE_FORM = Regex("<form(?=[\\s/>])", HTML_OPCIONES)
 private val HTML_RE_ESTILO = Regex("(?<![\\w-])rel\\s*=\\s*[\"']?[^\"'>]*stylesheet", HTML_OPCIONES)
@@ -65,9 +64,8 @@ private val HTML_ATRIBUTOS_RECURSO: List<Pair<String, List<String>>> = listOf(
  * Prepara [bytes] de un archivo HTML para mostrarlo como página en un WebView aislado.
  *
  * Decodifica con el detector de codificación del proyecto (igual que `LectorHtml`; la etiqueta
- * `meta charset` se ignora porque el texto ya llega decodificado), quita las etiquetas `<base>` y
- * todo `<meta>` con `http-equiv`, y antepone una política CSP: siempre al inicio, tras los
- * espacios, comentarios iniciales y un doctype opcional, sin buscar `<head>` (el analizador crea
+ * `meta charset` se ignora porque el texto ya llega decodificado), neutraliza `http-equiv` y `<base>` y antepone una política CSP: siempre al inicio, tras los
+ * espacios ASCII iniciales y un doctype opcional (sin saltar comentarios), sin buscar `<head>` (el analizador crea
  * el `html` y el `head` implícitos y deja el `meta` primero). No sanea el resto del HTML: la
  * contención real la dan la configuración del WebView y la CSP (reducción de riesgo, no una
  * garantía).
@@ -85,14 +83,37 @@ fun prepararHtmlParaPagina(bytes: ByteArray, tope: Int = HTML_TOPE_VISTA_PAGINA)
         is ResultadoTexto.Fallo ->
             return HtmlPreparado.NoDisponible("No se pudo leer el archivo como texto HTML.")
     }
-    val avisos = AvisosHtmlPagina(
-        scripts = HTML_RE_SCRIPT.findAll(texto).count(),
-        recursosExternos = htmlContarRecursosExternos(texto),
-        formularios = HTML_RE_FORM.findAll(texto).count(),
-    )
-    val sinMeta = htmlQuitarEtiquetas(texto)
-    val corte = HTML_RE_INICIO.find(sinMeta)?.range?.last?.plus(1) ?: 0
-    return HtmlPreparado.Listo(sinMeta.substring(0, corte) + HTML_META_CSP + sinMeta.substring(corte), avisos)
+    return try {
+        val avisos = AvisosHtmlPagina(
+            scripts = HTML_RE_SCRIPT.findAll(texto).count(),
+            recursosExternos = htmlContarRecursosExternos(texto),
+            formularios = HTML_RE_FORM.findAll(texto).count(),
+        )
+        // Neutralización lineal sobre todo el texto, sin interpretar etiquetas ni comillas: ningún
+        // `http-equiv` queda activo (los nombres de atributo no aceptan entidades) y `<base` deja de serlo.
+        val neutro = HTML_RE_BASE.replace(HTML_RE_HTTP_EQUIV.replace(texto, "data-k50-http-equiv"), "<k50-base")
+        val corte = htmlPuntoDeInsercionCsp(neutro)
+        HtmlPreparado.Listo(neutro.substring(0, corte) + HTML_META_CSP + neutro.substring(corte), avisos)
+    } catch (e: StackOverflowError) {
+        HtmlPreparado.NoDisponible("El HTML es demasiado complejo para la vista de página.")
+    }
+}
+
+/**
+ * Posición donde se inserta la CSP: tras los espacios iniciales y un doctype opcional que esté al
+ * principio. No se saltan comentarios (los comentarios abruptos `<!-->`, `<!--->` o `--!>` se
+ * interpretan distinto según el analizador); un comentario inicial antes del doctype hace que la
+ * página pase a modo quirks, costo aceptado. Recorrido lineal, sin regex con grupos repetidos.
+ */
+private fun htmlPuntoDeInsercionCsp(html: String): Int {
+    var i = 0
+    // Solo espacio ASCII del HTML: un nbsp u otro espacio Unicode ya cuenta como texto para el analizador.
+    while (i < html.length && (html[i] == ' ' || html[i] == '\t' || html[i] == '\n' || html[i] == '\u000C' || html[i] == '\r')) i++
+    if (html.startsWith("<!doctype", i, ignoreCase = true)) {
+        val fin = html.indexOf('>', i)
+        if (fin >= 0) return fin + 1
+    }
+    return i
 }
 
 private fun htmlTopeLegible(tope: Int): String {
@@ -131,24 +152,6 @@ private fun htmlEtiquetas(html: String, nombre: String): List<IntRange> {
         desde = fin + 1
     }
     return resultado
-}
-
-/** Quita todo `<base>` y todo `<meta>` con atributo `http-equiv`, sea cual sea su valor. */
-private fun htmlQuitarEtiquetas(html: String): String {
-    val quitar = ArrayList<IntRange>()
-    quitar.addAll(htmlEtiquetas(html, "base"))
-    htmlEtiquetas(html, "meta").filterTo(quitar) { HTML_RE_HTTP_EQUIV.containsMatchIn(html.substring(it.first, it.last + 1)) }
-    if (quitar.isEmpty()) return html
-    quitar.sortBy { it.first }
-    val sb = StringBuilder(html.length)
-    var pos = 0
-    for (r in quitar) {
-        if (r.first < pos) continue
-        sb.append(html, pos, r.first)
-        pos = r.last + 1
-    }
-    sb.append(html, pos, html.length)
-    return sb.toString()
 }
 
 private fun htmlContarRecursosExternos(html: String): Int {

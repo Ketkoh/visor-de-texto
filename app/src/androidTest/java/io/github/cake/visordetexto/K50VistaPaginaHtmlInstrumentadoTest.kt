@@ -165,6 +165,7 @@ class K50VistaPaginaHtmlInstrumentadoTest {
         // Imagen roja REAL en el directorio de la app: si file:// se pudiera leer, se vería roja.
         val archivo = File(regla.activity.filesDir, "k50_roja.png")
         archivo.writeBytes(pngBytes(Color.RED))
+        try {
         val azul = Base64.encodeToString(pngBytes(Color.BLUE), Base64.NO_WRAP)
         mostrar(
             "<html><body style=\"margin:0;background:#fff\">" +
@@ -178,29 +179,39 @@ class K50VistaPaginaHtmlInstrumentadoTest {
         assertTrue("no se pintó la imagen data:", esperar { hayPixel(wv, Color.BLUE) })
         Thread.sleep(1500)
         assertFalse("se pintó la imagen file://", hayPixel(wv, Color.RED))
-        archivo.delete()
+        } finally {
+            archivo.delete()
+        }
     }
 
     @Test
-    fun K50_android_controlLaImagenFileSiSePintaSiSeAbreElAcceso() {
-        // Control: sin configurarWebViewSeguro, la misma imagen file:// sí se pinta; así la prueba
-        // anterior no pasa por casualidad (p. ej. por una ruta inválida).
+    fun K50_android_controlMismaPaginaNulaConAccesoAFileSiPintaLaImagen() {
+        // Control de imagenFileNoSePintaYDataSi: la MISMA forma de carga (loadDataWithBaseURL con
+        // base nula) y la misma imagen roja de filesDir, pero con allowFileAccess=true y sin la
+        // configuración aislada, SÍ se pinta. Así el bloqueo de la prueba anterior se debe a la
+        // configuración y no a una ruta inválida ni a un fallo del método de captura.
         val archivo = File(regla.activity.filesDir, "k50_roja_control.png")
         archivo.writeBytes(pngBytes(Color.RED))
-        var wv: WebView? = null
-        regla.runOnUiThread {
-            val v = WebView(regla.activity)
-            @Suppress("DEPRECATION")
-            v.settings.allowFileAccess = true
-            regla.activity.setContentView(v)
-            v.loadUrl("file://${archivo.absolutePath}")
-            wv = v
+        try {
+            var wv: WebView? = null
+            regla.runOnUiThread {
+                val v = WebView(regla.activity)
+                @Suppress("DEPRECATION")
+                v.settings.allowFileAccess = true
+                regla.activity.setContentView(v)
+                v.loadDataWithBaseURL(
+                    null,
+                    "<body style=\"margin:0\"><img src=\"file://${archivo.absolutePath}\" width=150 height=150></body>",
+                    "text/html", "UTF-8", null,
+                )
+                wv = v
+            }
+            assertTrue("el control no pintó la imagen roja", esperar { hayPixel(wv!!, Color.RED) })
+            regla.runOnUiThread { wv!!.destroy() }
+        } finally {
+            archivo.delete()
         }
-        assertTrue("el control no pintó la imagen roja", esperar { hayPixel(wv!!, Color.RED) })
-        regla.runOnUiThread { wv!!.destroy() }
-        archivo.delete()
     }
-
     private fun peticion(url: String, gesto: Boolean = false, principal: Boolean = false) =
         object : android.webkit.WebResourceRequest {
         override fun getUrl() = android.net.Uri.parse(url)
@@ -276,6 +287,10 @@ class K50VistaPaginaHtmlInstrumentadoTest {
     @Test
     fun K50_android_cspActivaConHeadDentroDeScript() =
         cspBloqueaHojaExterna("<script>var s='<head>';</script><p>a</p>")
+
+    @Test
+    fun K50_android_cspActivaConComentarioAbrupto() =
+        cspBloqueaHojaExterna("<!--><p>a</p>-->")
 
     @Test
     fun K50_android_cspActivaConTextoAntesDeHead() =

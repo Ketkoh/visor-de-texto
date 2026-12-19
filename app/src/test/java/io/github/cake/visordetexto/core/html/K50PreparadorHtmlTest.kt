@@ -51,14 +51,26 @@ class K50PreparadorHtmlTest {
     }
 
     @Test
-    fun K50_preparador_cspTrasDoctypeYComentariosIniciales() {
+    fun K50_preparador_cspTrasEspaciosYDoctypeSinSaltarComentarios() {
         assertEquals("<!DOCTYPE html>$metaCsp<p>x</p>", listo("<!DOCTYPE html><p>x</p>").html)
-        assertEquals(
-            "  <!-- a --><!-- b -->\n<!doctype HTML>$metaCsp<html></html>",
-            listo("  <!-- a --><!-- b -->\n<!doctype HTML><html></html>").html,
-        )
+        assertEquals("  \n<!doctype HTML>$metaCsp<html></html>", listo("  \n<!doctype HTML><html></html>").html)
+        // Un comentario inicial no se salta: la CSP va antes (la página pasa a modo quirks, costo aceptado).
+        assertEquals("$metaCsp<!-- a --><!doctype html><p>x</p>", listo("<!-- a --><!doctype html><p>x</p>").html)
     }
 
+    @Test
+    fun K50_preparador_comentariosAbruptosNoDejanLaCspEnElBody() {
+        for (c in listOf("<!--><link rel=stylesheet href=https://e.example/a.css>-->", "<!---><p>hola</p>-->", "<!-- a --!><p>hola</p>-->")) {
+            val r = listo(c)
+            assertTrue(c, r.html.startsWith(metaCsp))
+            assertEquals(c, 1, Regex("Content-Security-Policy").findAll(r.html).count())
+        }
+    }
+
+    @Test
+    fun K50_preparador_nbspInicialNoSeSaltaComoEspacio() {
+        assertEquals("$metaCsp\u00a0<html></html>", listo("\u00a0<html></html>").html)
+    }
     @Test
     fun K50_preparador_headDentroDeComentarioNoDesplazaLaCsp() {
         val r = listo("<p>a</p><!--<head>--><p>b</p>")
@@ -86,50 +98,67 @@ class K50PreparadorHtmlTest {
         assertTrue(r.html.startsWith(metaCsp + "<p>x</p>"))
     }
 
+    /** La salida no debe contener `http-equiv` ni `<base` activos (solo el del meta de la CSP). */
+    private fun assertNeutralizado(entrada: String) {
+        val html = listo(entrada).html
+        val sinCsp = html.replace(metaCsp, "")
+        assertFalse(entrada, Regex("(?<![\\w-])http-equiv", RegexOption.IGNORE_CASE).containsMatchIn(sinCsp))
+        assertFalse(entrada, Regex("<base(?=[\\s/>])", RegexOption.IGNORE_CASE).containsMatchIn(sinCsp))
+        assertTrue(html.contains(metaCsp))
+    }
+
     @Test
-    fun K50_preparador_quitaBaseYTodoMetaConHttpEquiv() {
+    fun K50_preparador_neutralizaHttpEquivYBase() {
         val r = listo(
             "<html><head><META HTTP-EQUIV=\"Refresh\" content=\"0;url=https://x.org\">" +
                 "<base href=\"https://x.org/\"><meta charset=\"utf-8\"></head><body>x</body></html>",
         )
-        assertFalse(r.html.contains("refresh", ignoreCase = true))
         assertFalse(r.html.contains("<base", ignoreCase = true))
+        assertTrue(r.html.contains("data-k50-http-equiv"))
         assertTrue(r.html.contains("<meta charset=\"utf-8\">"))
-        assertEquals(1, Regex("<meta", RegexOption.IGNORE_CASE).findAll(r.html).count { true } - 1)
     }
 
     @Test
-    fun K50_preparador_refreshConComillasSimplesYValorOfuscado() {
-        val r = listo("<head><meta http-equiv='refresh' content='5'><meta http-equiv=\"&#114;efresh\" content=\"5\"></head>")
-        assertFalse(r.html.contains("refresh", ignoreCase = true))
-        assertFalse(r.html.contains("&#114;"))
+    fun K50_preparador_casosDelRevisorConComillasSueltas() {
+        assertNeutralizado("<meta http-equiv=refresh content=0;url=https://e.example/it's>")
+        assertNeutralizado("<meta a'b http-equiv=refresh content=0>")
+        assertNeutralizado("<base x=it's href=https://e.example/>")
+        assertNeutralizado("<script>var s=\"<meta a='\";</script><meta http-equiv=refresh content=0>")
     }
 
     @Test
-    fun K50_preparador_atributoConMayorQueNoCortaLaEtiqueta() {
-        val r = listo("<head><meta name=\"a>\" http-equiv=\"refresh\" content=\"0;url=https://x.org\"><title>t</title></head>")
-        assertFalse(r.html.contains("refresh", ignoreCase = true))
-        assertFalse(r.html.contains("x.org"))
-        assertTrue(r.html.contains("<title>t</title>"))
+    fun K50_preparador_neutralizaVariantesDeSeparadorYMayusculas() {
+        assertNeutralizado("<meta/http-equiv=refresh/content=0>")
+        assertNeutralizado("<meta\thttp-equiv\t=\trefresh content=0>")
+        assertNeutralizado("<META\nHTTP-EQUIV\n=\nREFRESH content=0>")
+        assertNeutralizado("<meta name=\"a>\" http-equiv=\"refresh\" content=\"0\"><meta http-equiv=\"&#114;efresh\">")
+        assertNeutralizado("<head><meta http-equiv=\"set-cookie\" content=\"a=b\"><base target=\"x>y\" href=\"https://x.org\"></head>")
+        assertNeutralizado("<p>x</p><meta http-equiv=refresh content=0")
     }
 
     @Test
-    fun K50_preparador_quitaOtrosHttpEquivYBaseConComillas() {
-        val r = listo("<head><meta http-equiv=\"set-cookie\" content=\"a=b\"><base target=\"x>y\" href=\"https://x.org\"></head>")
-        assertFalse(r.html.contains("set-cookie"))
-        assertFalse(r.html.contains("<base"))
-    }
-
-    @Test
-    fun K50_preparador_etiquetaSinCerrarNoCuelgaNiRompe() {
-        val sb = StringBuilder()
-        repeat(20000) { sb.append("<meta ") }
+    fun K50_preparador_dosMillonesDeEspaciosNoLanzaYEsRapido() {
         val t0 = System.nanoTime()
-        val r = listo(sb.toString())
+        val r = listo(" ".repeat(2_000_000) + "<p>x")
+        assertTrue(r.html.contains(metaCsp + "<p>x"))
+        assertTrue("tardó demasiado", (System.nanoTime() - t0) / 1_000_000 < 3000)
+    }
+
+    @Test
+    fun K50_preparador_300milComentariosNoLanzaYEsRapido() {
+        val t0 = System.nanoTime()
+        val r = listo("<!---->".repeat(300_000) + "<p>x")
         assertTrue(r.html.startsWith(metaCsp))
         assertTrue("tardó demasiado", (System.nanoTime() - t0) / 1_000_000 < 3000)
     }
 
+    @Test
+    fun K50_preparador_etiquetaSinCerrarNoCuelgaNiRompe() {
+        val t0 = System.nanoTime()
+        val r = listo("<meta ".repeat(20000) + "<img src='x ".repeat(20000))
+        assertTrue(r.html.startsWith(metaCsp))
+        assertTrue("tardó demasiado", (System.nanoTime() - t0) / 1_000_000 < 3000)
+    }
     @Test
     fun K50_preparador_topeDe5MiB() {
         val justo = ByteArray(HTML_TOPE_VISTA_PAGINA) { 'a'.code.toByte() }
