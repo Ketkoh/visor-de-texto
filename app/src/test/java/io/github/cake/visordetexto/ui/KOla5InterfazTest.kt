@@ -184,18 +184,52 @@ class KOla5InterfazTest {
     }
 
     @Test
-    fun KOla5_ronda2_anchoDelCodigoSinAjuste() {
-        // a: nunca menos que la vista.
-        assertEquals(1080, anchoSinAjustePx(columnas = 10, anchoCaracterPx = 20f, fijoPx = 200, anchoVistaPx = 1080))
-        // 100 columnas (+1 de holgura) × 20 px + 200 fijos = 2220.
-        assertEquals(2220, anchoSinAjustePx(columnas = 100, anchoCaracterPx = 20f, fijoPx = 200, anchoVistaPx = 1080))
-        // Las columnas se limitan a 4096 y el ancho a 60 000 px.
-        assertEquals(
-            anchoSinAjustePx(COLUMNAS_MAXIMAS_SIN_AJUSTE, 10f, 0, 0),
-            anchoSinAjustePx(1_000_000, 10f, 0, 0),
-        )
-        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX, anchoSinAjustePx(4096, 60f, 300, 1080))
-        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX, anchoSinAjustePx(0, 10f, 0, 100_000))
+    fun KOla5_ronda3_anchoRealDelCodigoSinAjuste() {
+        // R2: el ancho sale del texto medido (px), más la parte fija y el margen derecho.
+        assertEquals(1080, anchoSinAjustePx(anchoTextoPx = 300, fijoPx = 200, margenPx = 48, anchoMarcaPx = 500, anchoVistaPx = 1080))
+        assertEquals(2248, anchoSinAjustePx(anchoTextoPx = 2000, fijoPx = 200, margenPx = 48, anchoMarcaPx = 500, anchoVistaPx = 1080))
+        // Nunca pasa del tope, ni aunque la vista sea más ancha.
+        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX, anchoSinAjustePx(0, 0, 0, 0, 100_000))
+    }
+
+    @Test
+    fun KOla5_ronda3_lineaMasAnchaQueElTopeReservaLaMarca() {
+        // R7: el texto se limita para que la marca de línea cortada quepa dentro del tope.
+        val limite = limiteTextoSinAjustePx(fijoPx = 200, margenPx = 48, anchoMarcaPx = 500)
+        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX - 748, limite)
+        val ancho = anchoSinAjustePx(anchoTextoPx = 250_000, fijoPx = 200, margenPx = 48, anchoMarcaPx = 500, anchoVistaPx = 1080)
+        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX, ancho)
+        assertTrue(200 + limite + 500 + 48 <= ancho)
+        assertEquals(0, limiteTextoSinAjustePx(70_000, 0, 0))
+    }
+
+    @Test
+    fun KOla5_ronda3_toqueTrasDesplazamientoNoAlternaHastaElMargen() {
+        // R1: mientras hay desplazamiento y hasta 300 ms después, el toque no muestra ni oculta las barras.
+        val r = RegistroDesplazamiento()
+        assertTrue(r.toqueAlterna(desplazandoAhora = false, ahoraMs = 1_000))
+        assertFalse(r.toqueAlterna(desplazandoAhora = true, ahoraMs = 1_000))
+        r.cambio(activo = true, ahoraMs = 1_000)
+        assertFalse(r.toqueAlterna(false, 1_500))
+        r.cambio(activo = false, ahoraMs = 2_000)
+        assertFalse(r.toqueAlterna(false, 2_057))
+        assertFalse(r.toqueAlterna(false, 2_299))
+        assertTrue(r.toqueAlterna(false, 2_300))
+        // Un "fin" repetido sin inicio no corre el plazo.
+        r.cambio(activo = false, ahoraMs = 5_000)
+        assertTrue(r.toqueAlterna(false, 5_001))
+    }
+
+    @Test
+    fun KOla5_ronda3_desplazamientoParaVerLaCoincidencia() {
+        // R6: con vista de 1080 y 200 fijos, el texto visible va de actual a actual + 880.
+        assertEquals(0, desplazamientoParaCoincidencia(100f, 160f, 0, 1080, 200, 48))
+        assertEquals(2952, desplazamientoParaCoincidencia(3000f, 3060f, 0, 1080, 200, 48))
+        assertEquals(2952, desplazamientoParaCoincidencia(3000f, 3060f, 2952, 1080, 200, 48))
+        assertEquals(0, desplazamientoParaCoincidencia(10f, 60f, 500, 1080, 200, 48))
+        assertEquals(3, columnaDeCoincidencia("ab FIN", "fin", ignorarMayusculas = true))
+        assertNull(columnaDeCoincidencia("ab FIN", "fin", ignorarMayusculas = false))
+        assertNull(columnaDeCoincidencia("ab", "", ignorarMayusculas = true))
     }
 
     @Test

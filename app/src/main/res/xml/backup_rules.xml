@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   K-ola5: Android 11 o anterior (Auto Backup). Las preferencias de la app (archivos recientes con sus
-   permisos, interfaz, ajustes de lectura y tema) no se respaldan.
+   K-ola5: Android 11 o anterior (Auto Backup). Los archivos recientes (direcciones de archivos del
+   usuario y sus permisos) y las preferencias de interfaz (guardan la dirección del último destino) no se
+   respaldan. El tema y los ajustes de lectura sí: son preferencias sin datos del usuario.
    Ver https://developer.android.com/guide/topics/data/autobackup
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="recientes.xml" />
     <exclude domain="sharedpref" path="interfaz.xml" />
-    <exclude domain="sharedpref" path="ajustes_lectura.xml" />
-    <exclude domain="sharedpref" path="preferencia_tema.xml" />
 </full-backup-content>

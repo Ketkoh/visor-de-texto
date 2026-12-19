@@ -82,6 +82,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.cake.visordetexto.ui.columnaDeCoincidencia
+import io.github.cake.visordetexto.ui.desplazamientoParaCoincidencia
+import io.github.cake.visordetexto.ui.limiteTextoSinAjustePx
+import io.github.cake.visordetexto.ui.MARCA_LINEA_CORTADA
+import io.github.cake.visordetexto.ui.ANCHO_MAXIMO_SIN_AJUSTE_PX
+import kotlin.math.ceil
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import io.github.cake.visordetexto.ui.RegistroDesplazamiento
+import android.os.SystemClock
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -89,7 +100,6 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
-import io.github.cake.visordetexto.ui.COLUMNAS_MAXIMAS_SIN_AJUSTE
 import io.github.cake.visordetexto.ui.anchoSinAjustePx
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -1179,6 +1189,9 @@ fun PantallaVisor(
         }
     }
 
+    // K-ola5 (R6): en código sin ajuste, la fila del resultado ubica la coincidencia y se desplaza en horizontal.
+    var objetivoHorizontal by remember(claveArchivo) { mutableStateOf<ObjetivoHorizontal?>(null) }
+
     // I6: Encontrada(linea, offset) desplaza UNA vez por resultado, con el mismo procedimiento de
     // "Ir a línea". No se repite al recomponer ni al rotar, y solo si es de la sesión actual.
     LaunchedEffect(estadoBusqueda) {
@@ -1188,6 +1201,7 @@ fun PantallaVisor(
             sesionDeBusqueda == estado.sesionId
         ) {
             ultimoResultadoDesplazado = e.offset
+            objetivoHorizontal = ObjetivoHorizontal(e.linea, e.offset, consultaBusqueda, ignorarMayusculas)
             saltarALinea(e.linea.toString())
         }
     }
@@ -1215,11 +1229,16 @@ fun PantallaVisor(
     // K-ola5 (a): código sin ajuste de línea (solo con números, es decir, en archivos de código).
     val sinAjuste = conNumeros && esCodigo && !ajustarCodigo
     val desplazamientoH = remember(claveArchivo) { ScrollState(0) }
-    var columnasMax by remember(claveArchivo) { mutableIntStateOf(0) }
-    val anchoCaracterPx = remember(ajustes.tamanoFuente, densidad) {
-        medidor.measure("0".repeat(10), TextStyle(fontFamily = FontFamily.Monospace, fontSize = ajustes.tamanoFuente.sp))
-            .size.width / 10f
-    }
+    // R2: ancho real (en px, medido al dibujar cada fila) del texto más ancho visto; solo crece.
+    var anchoTextoMaxPx by remember(claveArchivo, ajustes.tamanoFuente, familiaLectura) { mutableIntStateOf(0) }
+    // Estilo idéntico al de las filas (incluye el espaciado entre letras del tema) para medir la marca (R7).
+    val estiloFila = LocalTextStyle.current.merge(
+        TextStyle(fontSize = tamanoSp, lineHeight = interlineadoSp, fontFamily = familiaLectura),
+    )
+    val anchoMarcaPx = remember(estiloFila) { medidor.measure(MARCA_LINEA_CORTADA, estiloFila).size.width }
+    val margenDerechoPx = with(densidad) { MARGEN_DERECHO_SIN_AJUSTE.roundToPx() }
+    val fijoSinAjustePx = anchoNumero?.let { with(densidad) { (it + 28.dp).roundToPx() } } ?: 0
+    val limiteTextoPx = limiteTextoSinAjustePx(fijoSinAjustePx, margenDerechoPx, anchoMarcaPx)
 
     val animEntrada = expandVertically(tween(MS_ANIMACION_BARRAS)) + fadeIn(tween(MS_ANIMACION_BARRAS))
     val animSalida = shrinkVertically(tween(MS_ANIMACION_BARRAS)) + fadeOut(tween(MS_ANIMACION_BARRAS))
@@ -1289,6 +1308,15 @@ fun PantallaVisor(
             estadoLista.isScrollInProgress || estadoListaBloques?.isScrollInProgress == true ||
                 desplazamientoTexto.isScrollInProgress || desplazamientoH.isScrollInProgress
         }
+        // K-ola5 (R1): en el teléfono, el desplazamiento puede terminar (o anotarse) un instante antes de
+        // que llegue el toque que lo "frena"; por eso se guarda cuándo terminó el último y los toques
+        // cercanos no cuentan.
+        val registroDesplazamiento = remember { RegistroDesplazamiento() }
+        LaunchedEffect(estadoLista, estadoListaBloques, desplazamientoTexto, desplazamientoH) {
+            snapshotFlow { desplazandose() }.collect { activo ->
+                registroDesplazamiento.cambio(activo, SystemClock.uptimeMillis())
+            }
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1297,14 +1325,15 @@ fun PantallaVisor(
                 // Un toque (sin arrastre) fuera de botones y enlaces muestra u oculta las barras. Los
                 // hijos que lo consumen (botones, desplazamiento) lo cancelan. K-ola5 (P2): un toque que
                 // frena el desplazamiento por inercia no cuenta: se mira al bajar el dedo, en la pasada
-                // Initial (antes de que la lista detenga la inercia).
+                // Initial (antes de que la lista detenga la inercia), y tampoco cuenta si el desplazamiento
+                // terminó hace menos de MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS (R1).
                 .pointerInput(lectorPantallaActivo) {
                     if (!lectorPantallaActivo) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            val frenaInercia = desplazandose()
+                            val alterna = registroDesplazamiento.toqueAlterna(desplazandose(), SystemClock.uptimeMillis())
                             val arriba = waitForUpOrCancellation()
-                            if (arriba != null && !frenaInercia) alternarBarras()
+                            if (arriba != null && alterna) alternarBarras()
                         }
                     }
                 }
@@ -1364,11 +1393,13 @@ fun PantallaVisor(
                         BoxWithConstraints(modifier = Modifier.fillMaxSize().then(fondoLectura)) {
                             val anchoVista = constraints.maxWidth
                             val anchoContenidoPx = anchoSinAjustePx(
-                                columnas = columnasMax,
-                                anchoCaracterPx = anchoCaracterPx,
-                                fijoPx = with(densidad) { (anchoNumero + 44.dp).roundToPx() },
+                                anchoTextoPx = anchoTextoMaxPx,
+                                fijoPx = fijoSinAjustePx,
+                                margenPx = margenDerechoPx,
+                                anchoMarcaPx = anchoMarcaPx,
                                 anchoVistaPx = anchoVista,
                             )
+                            val objetivo = objetivoHorizontal
                             LazyColumn(
                                 state = estadoLista,
                                 modifier = Modifier
@@ -1389,9 +1420,26 @@ fun PantallaVisor(
                                         anchoNumero = anchoNumero,
                                         desplazamientoH = desplazamientoH,
                                         fondoNumero = colores?.let { Color(it.fondo) } ?: esquema.background,
-                                        alMedir = { columnas ->
-                                            val c = columnas.coerceAtMost(COLUMNAS_MAXIMAS_SIN_AJUSTE)
-                                            if (c > columnasMax) columnasMax = c
+                                        limiteTextoPx = limiteTextoPx,
+                                        alMedir = { ancho -> if (ancho > anchoTextoMaxPx) anchoTextoMaxPx = ancho },
+                                        objetivo = objetivo?.takeIf { it.linea == indice + 1L },
+                                        alUbicar = { inicio, fin ->
+                                            val o = objetivo
+                                            if (o != null && objetivoHorizontal === o) {
+                                                objetivoHorizontal = null
+                                                alcance.launch {
+                                                    desplazamientoH.animateScrollTo(
+                                                        desplazamientoParaCoincidencia(
+                                                            inicioPx = inicio,
+                                                            finPx = fin,
+                                                            actualPx = desplazamientoH.value,
+                                                            anchoVistaPx = anchoVista,
+                                                            fijoPx = fijoSinAjustePx,
+                                                            margenPx = margenDerechoPx,
+                                                        ),
+                                                    )
+                                                }
+                                            }
                                         },
                                     )
                                 }
@@ -1714,7 +1762,12 @@ private fun FilaLinea(
     // K-ola5 (a): con [desplazamientoH], la línea no se parte y el número queda fijo a la izquierda.
     desplazamientoH: ScrollState? = null,
     fondoNumero: Color = Color.Unspecified,
+    // R2: recibe el ancho real del texto (px); R7: más allá de [limiteTextoPx] la fila se marca cortada.
+    limiteTextoPx: Int = Int.MAX_VALUE,
     alMedir: (Int) -> Unit = {},
+    // R6: si esta fila es la del resultado de búsqueda, informa dónde está la coincidencia (px).
+    objetivo: ObjetivoHorizontal? = null,
+    alUbicar: (Float, Float) -> Unit = { _, _ -> },
 ) {
     // K-18: las claves son solo (idSesion, numero); los ajustes NO van aquí para que cambiar la
     // presentación no vuelva a pedir la línea al archivo.
@@ -1728,12 +1781,15 @@ private fun FilaLinea(
     val tamano = ajustes.tamanoFuente.sp
     val alto = (ajustes.tamanoFuente * ajustes.interlineado).sp
     if (anchoNumero != null && desplazamientoH != null) {
-        LaunchedEffect(texto.length) { alMedir(texto.length) }
-        Row(modifier = Modifier.fillMaxWidth()) {
+        var anchoReal by remember(texto) { mutableIntStateOf(0) }
+        val cortada = anchoReal > limiteTextoPx
+        // R3: alto intrínseco para que el fondo del número cubra toda la fila.
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier
                     .zIndex(1f)
                     .offset { IntOffset(desplazamientoH.value, 0) }
+                    .fillMaxHeight()
                     .background(fondoNumero)
                     .padding(start = 16.dp, end = 12.dp),
             ) {
@@ -1750,15 +1806,46 @@ private fun FilaLinea(
                     maxLines = 1,
                 )
             }
+            val limiteDp = with(LocalDensity.current) { limiteTextoPx.coerceAtMost(ANCHO_MAXIMO_SIN_AJUSTE_PX).toDp() }
             Text(
                 text = texto,
-                modifier = Modifier.testTag("texto_sin_ajuste"),
+                modifier = Modifier.widthIn(max = limiteDp).testTag("texto_sin_ajuste"),
                 color = colorTexto,
                 fontSize = tamano,
                 lineHeight = alto,
                 fontFamily = familia,
                 softWrap = false,
+                onTextLayout = { r ->
+                    // Ancho real de la línea completa (sin ajuste el párrafo se mide sin límite): cuenta el
+                    // espaciado entre letras, los caracteres anchos (CJK, emoji) y las tabulaciones.
+                    val real = ceil(r.multiParagraph.maxIntrinsicWidth).toInt()
+                    if (real != anchoReal) anchoReal = real
+                    alMedir(real)
+                    val o = objetivo
+                    if (o != null) {
+                        val columna = columnaDeCoincidencia(texto.text, o.consulta, o.ignorarMayusculas)
+                        if (columna != null) {
+                            val fin = (columna + o.consulta.length).coerceAtMost(texto.length)
+                            alUbicar(
+                                r.multiParagraph.getHorizontalPosition(columna, true),
+                                r.multiParagraph.getHorizontalPosition(fin, true),
+                            )
+                        }
+                    }
+                },
             )
+            if (cortada) {
+                Text(
+                    text = MARCA_LINEA_CORTADA,
+                    modifier = Modifier.testTag("marca_linea_cortada"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = tamano,
+                    lineHeight = alto,
+                    fontFamily = familia,
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
         }
         return
     }
@@ -1814,3 +1901,14 @@ fun PantallaVisorPreview() {
         )
     }
 }
+
+/** K-ola5 (R6): resultado de búsqueda que la fila [linea] debe ubicar en horizontal (código sin ajuste). */
+private data class ObjetivoHorizontal(
+    val linea: Long,
+    val offset: Long,
+    val consulta: String,
+    val ignorarMayusculas: Boolean,
+)
+
+/** K-ola5 (R2): margen a la derecha del texto más ancho en el código sin ajuste. */
+private val MARGEN_DERECHO_SIN_AJUSTE = 16.dp

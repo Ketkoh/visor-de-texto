@@ -1,6 +1,12 @@
 package io.github.cake.visordetexto
 
 import androidx.compose.runtime.getValue
+import io.github.cake.visordetexto.ui.MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS
+import io.github.cake.visordetexto.core.EstadoBusqueda
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -122,8 +128,11 @@ class KOla5InterfazTest {
     private var completo by mutableStateOf(true)
     private var ajustar by mutableStateOf(true)
     private var largas by mutableStateOf(false)
+    private var textosPropios: ((Long) -> String)? = null
+    private var busqueda by mutableStateOf<EstadoBusqueda>(EstadoBusqueda.Inactiva)
 
-    private fun textoDe(n: Long) = if (largas) "Línea $n " + "x".repeat(300) else "Línea $n"
+    private fun textoDe(n: Long) = textosPropios?.invoke(n)
+        ?: if (largas) "Línea $n " + "x".repeat(300) else "Línea $n"
 
     private fun mostrarLectura() {
         regla.setContent {
@@ -151,6 +160,7 @@ class KOla5InterfazTest {
                     esCodigo = codigo,
                     numerosTxt = numerosTxt,
                     ajustarCodigo = ajustar,
+                    estadoBusqueda = busqueda,
                     claveArchivo = "content://kola5/programa.kt",
                 )
             }
@@ -407,7 +417,8 @@ class KOla5InterfazTest {
         regla.waitForIdle()
         regla.onNodeWithTag("barra_superior_lectura").assertIsDisplayed()
         regla.onNodeWithTag("barra_inferior_lectura").assertIsDisplayed()
-        // Con la lista quieta, el mismo toque sí oculta las barras.
+        // Con la lista quieta (pasado el margen de R1), el mismo toque sí oculta las barras.
+        Thread.sleep(MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS + 200)
         regla.onNodeWithTag("area_lectura").performClick()
         regla.waitForIdle()
         regla.onAllNodesWithTag("barra_superior_lectura").assertCountEquals(0)
@@ -509,5 +520,115 @@ class KOla5InterfazTest {
         }
         regla.onNodeWithTag("interruptor_ajustar_codigo").performScrollTo().assertIsOff().performClick()
         assertTrue(ajustarCodigo)
+    }
+
+    @Test
+    fun KOla5_android_ronda3_toqueJustoTrasDeslizarRapidoNoAlternaBarras() {
+        // R1: deslizar rápido y tocar enseguida (la inercia ya terminó o está por terminar) no alterna
+        // las barras; con la vista quieta un rato, el toque sí las alterna.
+        lineas = 3000
+        mostrarLectura()
+        regla.onNodeWithTag("lista_lineas").performTouchInput { swipeUp(durationMillis = 60) }
+        regla.onNodeWithTag("lista_lineas").performTouchInput { click(center) }
+        regla.waitForIdle()
+        regla.onNodeWithTag("barra_superior_lectura").assertIsDisplayed()
+        regla.onNodeWithTag("barra_inferior_lectura").assertIsDisplayed()
+        Thread.sleep(MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS + 200)
+        regla.onNodeWithTag("lista_lineas").performTouchInput { click(center) }
+        regla.waitForIdle()
+        regla.onAllNodesWithTag("barra_superior_lectura").assertCountEquals(0)
+    }
+
+    /** Desliza a la izquierda hasta que el texto de la fila [indice] deja de moverse. */
+    private fun desplazarAlFinalHorizontal(indice: Int) {
+        var anterior = Float.NaN
+        repeat(60) {
+            // positionInRoot no se recorta al área visible (boundsInRoot sí).
+            val izquierda = regla.onAllNodesWithTag("texto_sin_ajuste", useUnmergedTree = true)[indice]
+                .fetchSemanticsNode().positionInRoot.x
+            if (izquierda == anterior) return
+            anterior = izquierda
+            regla.onNodeWithTag("lista_lineas").performTouchInput { swipeLeft() }
+            regla.waitForIdle()
+        }
+    }
+
+    /** Bordes completos (sin recortar al área visible) y layout del texto de la fila [indice]. */
+    private fun layoutDe(indice: Int): Pair<androidx.compose.ui.geometry.Rect, TextLayoutResult> {
+        val nodo = regla.onAllNodesWithTag("texto_sin_ajuste", useUnmergedTree = true)[indice].fetchSemanticsNode()
+        val resultados = mutableListOf<TextLayoutResult>()
+        nodo.config[SemanticsActions.GetTextLayoutResult].action?.invoke(resultados)
+        val p = nodo.positionInRoot
+        val bordes = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + nodo.size.width, p.y + nodo.size.height)
+        return bordes to resultados.first()
+    }
+
+    @Test
+    fun KOla5_android_ronda3_finDeLineasLargasVisibleAlDesplazarAlFinal() {
+        // R2: el ancho se mide con el texto real (espaciado entre letras, CJK, emoji, tabulaciones): al
+        // llegar al final del desplazamiento horizontal, el último carácter de cada línea se ve.
+        codigo = true
+        ajustar = false
+        lineas = 3
+        textosPropios = { n ->
+            when (n) {
+                1L -> "inicio\tmedio\t" + "abcdefghij".repeat(40) + "FIN1"
+                2L -> "漢字かな".repeat(60) + "😀FIN2"
+                else -> "corta"
+            }
+        }
+        mostrarLectura()
+        val lista = regla.onNodeWithTag("lista_lineas").fetchSemanticsNode()
+        val derechaVista = regla.onNodeWithTag("area_lectura").fetchSemanticsNode().boundsInRoot.right
+        for (indice in 0..1) {
+            desplazarAlFinalHorizontal(indice)
+            val (bordes, layout) = layoutDe(indice)
+            val finTexto = layout.multiParagraph.getLineRight(0)
+            // El texto no quedó recortado por un contenedor angosto...
+            assertTrue("fila $indice recortada: ${bordes.width} < $finTexto", bordes.width >= finTexto - 1f)
+            // ...y su final está dentro de la pantalla.
+            assertTrue(
+                "fila $indice: el final (${bordes.left + finTexto}) queda fuera de $derechaVista",
+                bordes.left + finTexto <= derechaVista + 1f,
+            )
+            assertTrue(lista.boundsInRoot.width > 0f)
+        }
+        regla.onAllNodesWithTag("marca_linea_cortada", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun KOla5_android_ronda3_lineaMasAnchaQueElTopeMuestraLaMarca() {
+        // R7: una línea que no cabe en el tope de ancho se marca como cortada.
+        codigo = true
+        ajustar = false
+        lineas = 2
+        textosPropios = { n -> if (n == 1L) "漢".repeat(4096) else "corta" }
+        mostrarLectura()
+        regla.onAllNodesWithTag("marca_linea_cortada", useUnmergedTree = true).assertCountEquals(1)
+        desplazarAlFinalHorizontal(0)
+        regla.onAllNodesWithTag("marca_linea_cortada", useUnmergedTree = true)[0].assertIsDisplayed()
+    }
+
+    @Test
+    fun KOla5_android_ronda3_resultadoDeBusquedaSeVeEnCodigoSinAjuste() {
+        // R6: al saltar a una coincidencia lejos del comienzo de la línea, se desplaza en horizontal.
+        codigo = true
+        ajustar = false
+        lineas = 3
+        textosPropios = { n -> if (n == 2L) "x".repeat(500) + "AGUJA" + "y".repeat(50) else "línea $n" }
+        mostrarLectura()
+        regla.onNodeWithContentDescription("Buscar en el archivo").performClick()
+        regla.onAllNodes(hasSetTextAction())[0].performTextInput("AGUJA")
+        regla.onNodeWithText("Buscar").performClick()
+        regla.runOnIdle { busqueda = EstadoBusqueda.Encontrada(linea = 2, offset = 509) }
+        regla.waitForIdle()
+        val (bordes, layout) = layoutDe(1)
+        val inicio = bordes.left + layout.multiParagraph.getHorizontalPosition(500, true)
+        val fin = bordes.left + layout.multiParagraph.getHorizontalPosition(505, true)
+        val derechaVista = regla.onNodeWithTag("area_lectura").fetchSemanticsNode().boundsInRoot.right
+        val derechaNumero = regla.onAllNodesWithTag("numero_linea", useUnmergedTree = true)[1]
+            .fetchSemanticsNode().boundsInRoot.right
+        assertTrue("la coincidencia empieza en $inicio, tapada por el número ($derechaNumero)", inicio >= derechaNumero)
+        assertTrue("la coincidencia termina en $fin, fuera de la vista ($derechaVista)", fin <= derechaVista)
     }
 }

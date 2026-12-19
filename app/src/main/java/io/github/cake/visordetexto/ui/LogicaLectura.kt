@@ -212,21 +212,97 @@ fun buscarEnFilas(textos: List<String>, consulta: String, ignorarMayusculas: Boo
     return if (ultima == null) ResultadoBusquedaFilas.SinResultados else ResultadoBusquedaFilas.AlFinal
 }
 
-/** K-ola5 (a): columnas que se reservan como máximo para una línea de código sin ajuste. */
-const val COLUMNAS_MAXIMAS_SIN_AJUSTE = 4096
-
-/** Ancho máximo, en píxeles, del contenido desplazable sin ajuste (límite seguro de Compose). */
+/**
+ * Ancho máximo, en píxeles, del contenido desplazable sin ajuste. Las restricciones de Compose admiten
+ * más, pero con este tope el cálculo queda lejos de sus límites; lo que no entra se marca como cortado.
+ */
 const val ANCHO_MAXIMO_SIN_AJUSTE_PX = 60_000
 
+/** K-ola5 (R7): aviso al final de una fila cuyo texto no cabe en [ANCHO_MAXIMO_SIN_AJUSTE_PX]. */
+const val MARCA_LINEA_CORTADA = " … [línea cortada en pantalla]"
+
 /**
- * K-ola5 (a): ancho del contenido cuando el código no se ajusta: la parte fija [fijoPx] (márgenes y
- * números) más [columnas] caracteres monoespaciados de [anchoCaracterPx], con un carácter de holgura.
- * Nunca es menor que la vista ([anchoVistaPx]) ni mayor que [ANCHO_MAXIMO_SIN_AJUSTE_PX]; las
- * columnas se limitan a [COLUMNAS_MAXIMAS_SIN_AJUSTE].
+ * K-ola5 (R7): ancho máximo que puede ocupar el texto de una fila sin ajuste: el tope menos la parte fija
+ * [fijoPx] (número y márgenes), el margen derecho [margenPx] y lo que ocupa la marca [anchoMarcaPx].
  */
-fun anchoSinAjustePx(columnas: Int, anchoCaracterPx: Float, fijoPx: Int, anchoVistaPx: Int): Int {
-    val cols = columnas.coerceIn(0, COLUMNAS_MAXIMAS_SIN_AJUSTE) + 1
-    val contenido = fijoPx.toDouble() + cols * anchoCaracterPx.toDouble()
-    val ancho = kotlin.math.ceil(contenido).toLong().coerceAtMost(ANCHO_MAXIMO_SIN_AJUSTE_PX.toLong()).toInt()
+fun limiteTextoSinAjustePx(fijoPx: Int, margenPx: Int, anchoMarcaPx: Int): Int =
+    (ANCHO_MAXIMO_SIN_AJUSTE_PX - fijoPx - margenPx - anchoMarcaPx).coerceAtLeast(0)
+
+/**
+ * K-ola5 (a, R2): ancho del contenido cuando el código no se ajusta. [anchoTextoPx] es el ancho real
+ * (medido al dibujar) de la fila más ancha vista hasta ahora; a él se suman la parte fija [fijoPx] y un
+ * margen derecho [margenPx]. Si ese texto supera [limiteTextoSinAjustePx], se reserva el límite más la
+ * marca. Nunca es menor que la vista ([anchoVistaPx]) ni mayor que [ANCHO_MAXIMO_SIN_AJUSTE_PX].
+ */
+fun anchoSinAjustePx(anchoTextoPx: Int, fijoPx: Int, margenPx: Int, anchoMarcaPx: Int, anchoVistaPx: Int): Int {
+    val limite = limiteTextoSinAjustePx(fijoPx, margenPx, anchoMarcaPx)
+    val texto = anchoTextoPx.coerceAtLeast(0)
+    val ocupado = if (texto > limite) limite.toLong() + anchoMarcaPx else texto.toLong()
+    val ancho = (fijoPx.toLong() + ocupado + margenPx).coerceAtMost(ANCHO_MAXIMO_SIN_AJUSTE_PX.toLong()).toInt()
     return maxOf(ancho, anchoVistaPx.coerceAtMost(ANCHO_MAXIMO_SIN_AJUSTE_PX))
+}
+
+/**
+ * K-ola5 (R6): posición del desplazamiento horizontal para que se vea una coincidencia que va de
+ * [inicioPx] a [finPx] (medidos desde el comienzo del texto de la fila). La parte visible del texto va de
+ * [actualPx] a `actualPx + anchoVistaPx - fijoPx`, porque el número tapa [fijoPx] a la izquierda. Si la
+ * coincidencia ya se ve completa, no se mueve; si no, la deja a [margenPx] del borde izquierdo del texto.
+ */
+fun desplazamientoParaCoincidencia(
+    inicioPx: Float,
+    finPx: Float,
+    actualPx: Int,
+    anchoVistaPx: Int,
+    fijoPx: Int,
+    margenPx: Int,
+): Int {
+    val visible = (anchoVistaPx - fijoPx).coerceAtLeast(0)
+    if (inicioPx >= actualPx && finPx <= actualPx + visible) return actualPx
+    return (inicioPx - margenPx).toInt().coerceAtLeast(0)
+}
+
+/**
+ * K-ola5 (R6): posición (en caracteres) de la primera aparición de [consulta] en [linea], o `null`. Es una
+ * aproximación: la búsqueda informa la línea, no la columna, así que se ubica la primera de esa línea.
+ */
+fun columnaDeCoincidencia(linea: String, consulta: String, ignorarMayusculas: Boolean): Int? {
+    if (consulta.isEmpty()) return null
+    val i = linea.indexOf(consulta, ignoreCase = ignorarMayusculas)
+    return if (i >= 0) i else null
+}
+
+/** K-ola5 (R1): tiempo tras el fin de un desplazamiento en el que un toque no muestra ni oculta las barras. */
+const val MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS = 300L
+
+/**
+ * K-ola5 (R1): recuerda si hay un desplazamiento en curso y cuándo terminó el último, para decidir si un
+ * toque debe mostrar u ocultar las barras. Los tiempos son milisegundos de un reloj monótono (en la app,
+ * `SystemClock.uptimeMillis()`); la clase no depende de Android para poder probarse en local.
+ */
+class RegistroDesplazamiento(private val margenMs: Long = MARGEN_TOQUE_TRAS_DESPLAZAMIENTO_MS) {
+    @Volatile
+    private var enCurso = false
+
+    @Volatile
+    private var finMs: Long? = null
+
+    /** Anota un cambio de estado: [activo] es si alguna vista se está desplazando en [ahoraMs]. */
+    fun cambio(activo: Boolean, ahoraMs: Long) {
+        if (activo) {
+            enCurso = true
+        } else if (enCurso) {
+            enCurso = false
+            finMs = ahoraMs
+        }
+    }
+
+    /**
+     * `true` si un toque que empieza en [ahoraMs] debe alternar las barras: no hay desplazamiento en curso
+     * (ni anotado ni según [desplazandoAhora]) y el último terminó hace al menos el margen.
+     */
+    fun toqueAlterna(desplazandoAhora: Boolean, ahoraMs: Long): Boolean {
+        if (desplazandoAhora || enCurso) return false
+        val fin = finMs ?: return true
+        return ahoraMs - fin >= margenMs
+    }
 }

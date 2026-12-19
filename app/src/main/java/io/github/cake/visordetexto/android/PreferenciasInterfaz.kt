@@ -32,8 +32,8 @@ class PreferenciasInterfaz(private val preferencias: SharedPreferences) {
         }
 
     /**
-     * K-ola5: "Ajustar líneas largas en código". alse (por defecto) = el código no se parte: las líneas
-     * largas se recorren con desplazamiento horizontal. 	rue = se ajustan al ancho como el texto común.
+     * K-ola5: "Ajustar líneas largas en código". `false` (por defecto) = el código no se parte: las líneas
+     * largas se recorren con desplazamiento horizontal. `true` = se ajustan al ancho como el texto común.
      */
     var ajustarCodigo: Boolean
         get() = leerBooleano(CLAVE_AJUSTAR_CODIGO, AJUSTAR_CODIGO_POR_DEFECTO)
