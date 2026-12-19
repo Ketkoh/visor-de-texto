@@ -27,7 +27,7 @@ class PaletaContrasteTest {
     }
 
     @Test
-    fun `K-35 paleta clara cumple los contrastes`() = with(PaletaClara) {
+    fun `K-35 paleta clara cumple los contrastes`() = with(PaletaCafe) {
         exige(7.0, "claro texto/fondo", TEXTO, FONDO)
         exige(7.0, "claro texto/superficie", TEXTO, SUPERFICIE)
         exige(7.0, "claro texto/superficie2", TEXTO, SUPERFICIE2)

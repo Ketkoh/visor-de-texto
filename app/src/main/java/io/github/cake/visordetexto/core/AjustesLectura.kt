@@ -2,6 +2,22 @@ package io.github.cake.visordetexto.core
 
 import kotlin.math.floor
 
+/** Fuente del texto de lectura (K-47). La familia concreta la resuelve la UI (ui/theme). */
+enum class FuenteLectura(val nombreVisible: String) {
+    SANS("Sans (sistema)"),
+    SERIF("Serif (sistema)"),
+    MONO("Monoespaciada"),
+    ATKINSON("Atkinson Hyperlegible");
+
+    /** Texto estable para guardar. */
+    val nombreGuardado: String get() = name
+
+    companion object {
+        /** null o texto desconocido -> [SANS]. */
+        fun desdeTexto(texto: String?): FuenteLectura = entries.firstOrNull { it.name == texto } ?: SANS
+    }
+}
+
 /**
  * Ajustes de lectura (K-18 / RF-09). Núcleo puro: sin android.*.
  *
@@ -10,12 +26,14 @@ import kotlin.math.floor
  *   La UI lo aplica como `lineHeight = tamanoFuente * interlineado` (decisión de K-18: 1,0 = igual al tamaño).
  * @property altoContraste true = negro puro sobre blanco puro (tema claro) o blanco puro sobre negro puro (oscuro).
  * @property lecturaBionica true = primeras letras de cada palabra en negrita (ver [rangosNegrita]).
+ * @property fuente familia tipográfica del texto del archivo (K-47); el código sigue en monoespaciada.
  */
 data class AjustesLectura(
     val tamanoFuente: Int = TAMANO_FUENTE_DEFECTO,
     val interlineado: Float = INTERLINEADO_DEFECTO,
     val altoContraste: Boolean = false,
     val lecturaBionica: Boolean = false,
+    val fuente: FuenteLectura = FuenteLectura.SANS,
 ) {
     /**
      * Copia con [tamanoFuente] e [interlineado] ajustados al rango y al paso más cercano.

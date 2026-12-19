@@ -2,9 +2,12 @@ package io.github.cake.visordetexto.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import io.github.cake.visordetexto.R
+import io.github.cake.visordetexto.core.FuenteLectura
 
 /**
  * Tipografía K-35: títulos en Serif SemiBold (FontFamily.Serif del sistema); el cuerpo conserva la
@@ -47,3 +50,16 @@ val Typography = Typography(
         letterSpacing = 0.5.sp,
     ),
 )
+/** Atkinson Hyperlegible (Braille Institute, licencia SIL OFL 1.1; ver docs/licencias). Recurso, no librería. */
+private val FamiliaAtkinson = FontFamily(
+    Font(R.font.atkinson_hyperlegible_regular, FontWeight.Normal),
+    Font(R.font.atkinson_hyperlegible_bold, FontWeight.Bold),
+)
+
+/** Familia tipográfica del texto del archivo (K-47). La interfaz no la usa. */
+fun familiaDe(fuente: FuenteLectura): FontFamily = when (fuente) {
+    FuenteLectura.SANS -> FontFamily.SansSerif
+    FuenteLectura.SERIF -> FontFamily.Serif
+    FuenteLectura.MONO -> FontFamily.Monospace
+    FuenteLectura.ATKINSON -> FamiliaAtkinson
+}

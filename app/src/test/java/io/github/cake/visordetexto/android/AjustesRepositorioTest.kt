@@ -11,6 +11,7 @@ private const val CLAVE_TAMANO = "tamano_fuente"
 private const val CLAVE_INTERLINEADO = "interlineado"
 private const val CLAVE_ALTO_CONTRASTE = "alto_contraste"
 private const val CLAVE_BIONICA = "lectura_bionica"
+private const val CLAVE_FUENTE = "fuente_lectura" // K-47
 
 /**
  * Prueba adicional de K-18 (no sustituye a AjustesLecturaTest, LecturaBionicaTest ni ContrasteTest).
@@ -60,7 +61,7 @@ class AjustesRepositorioTest {
         val p = PreferenciasFalsas()
         AjustesRepositorio(p).guardar(AjustesLectura(18, 1.25f, altoContraste = false, lecturaBionica = true))
         assertEquals(1, p.ediciones)
-        assertEquals(setOf(CLAVE_TAMANO, CLAVE_INTERLINEADO, CLAVE_ALTO_CONTRASTE, CLAVE_BIONICA), p.datos.keys)
+        assertEquals(setOf(CLAVE_TAMANO, CLAVE_INTERLINEADO, CLAVE_ALTO_CONTRASTE, CLAVE_BIONICA, CLAVE_FUENTE), p.datos.keys)
     }
 
     @Test
@@ -71,7 +72,7 @@ class AjustesRepositorioTest {
         val segundo = AjustesLectura(14, 1.0f, altoContraste = false, lecturaBionica = false)
         r.guardar(segundo)
         assertEquals(segundo, AjustesRepositorio(p).cargar())
-        assertEquals(4, p.datos.size)
+        assertEquals(5, p.datos.size)
     }
 
     @Test

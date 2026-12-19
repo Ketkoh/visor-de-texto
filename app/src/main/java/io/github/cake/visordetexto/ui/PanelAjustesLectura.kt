@@ -29,16 +29,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.cake.visordetexto.R
 import io.github.cake.visordetexto.core.AjustesLectura
-import io.github.cake.visordetexto.ui.theme.ModoTema
+import io.github.cake.visordetexto.core.FuenteLectura
+import io.github.cake.visordetexto.ui.theme.Tema
+import io.github.cake.visordetexto.ui.theme.familiaDe
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -57,17 +61,19 @@ private val PASOS_INTERLINEADO =
  *
  * El panel conserva su propia presentación: los ajustes solo afectan al área de lectura.
  *
- * K-35: agrega la fila "Tema" (Sistema / Claro / Oscuro, excluyentes). Tampoco guarda estado: muestra
- * [modoTema] y pide el cambio con [onModoTema]; quien lo llama lo aplica al instante y lo persiste.
+ * K-35/K-47: agrega la fila "Tema" (Sistema, Café, Claro, Oscuro y Negro, excluyentes). Tampoco guarda
+ * estado: muestra [tema] y pide el cambio con [onTema]; quien lo llama lo aplica al instante y lo persiste.
  * El tema es del aspecto de la app, no un ajuste de lectura: no pasa por [AjustesLectura].
+ *
+ * K-47: la fila "Fuente" (4 opciones) sí es un ajuste de lectura: usa [AjustesLectura.fuente] y [onCambio].
  */
 @Composable
 fun PanelAjustesLectura(
     ajustes: AjustesLectura,
     onCambio: ((AjustesLectura) -> AjustesLectura) -> Unit,
     onCerrar: () -> Unit,
-    modoTema: ModoTema = ModoTema.SISTEMA,
-    onModoTema: (ModoTema) -> Unit = {},
+    tema: Tema = Tema.SISTEMA,
+    onTema: (Tema) -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onCerrar,
@@ -111,7 +117,12 @@ fun PanelAjustesLectura(
                         .height(1.dp)
                         .background(MaterialTheme.colorScheme.outline),
                 )
-                ControlTema(modoTema = modoTema, onModoTema = onModoTema)
+                ControlFuente(
+                    fuente = ajustes.fuente,
+                    onFuente = { f -> onCambio { it.copy(fuente = f) } },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ControlTema(tema = tema, onTema = onTema)
             }
         },
         confirmButton = {
@@ -187,28 +198,67 @@ private fun ControlInterruptor(etiqueta: String, activo: Boolean, onCambio: (Boo
 }
 
 /**
- * Fila "Tema": tres opciones excluyentes con RadioButton. Cada opción es una fila táctil completa
+ * Fila "Tema": cinco opciones excluyentes con RadioButton. Cada opción es una fila táctil completa
  * (selectable, role RadioButton) dentro de un grupo; el RadioButton solo muestra el estado, así
  * TalkBack lee un único elemento por opción ("Oscuro, seleccionado, botón de opción").
  */
 @Composable
-private fun ControlTema(modoTema: ModoTema, onModoTema: (ModoTema) -> Unit) {
+private fun ControlTema(tema: Tema, onTema: (Tema) -> Unit) {
     Text(
         text = stringResource(R.string.tema_titulo),
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.padding(bottom = 4.dp),
     )
     Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-        OpcionTema(stringResource(R.string.tema_sistema), modoTema == ModoTema.SISTEMA) { onModoTema(ModoTema.SISTEMA) }
-        OpcionTema(stringResource(R.string.tema_claro), modoTema == ModoTema.CLARO) { onModoTema(ModoTema.CLARO) }
-        OpcionTema(stringResource(R.string.tema_oscuro), modoTema == ModoTema.OSCURO) { onModoTema(ModoTema.OSCURO) }
+        for (opcion in Tema.entries) {
+            OpcionRadio(
+                seleccionada = tema == opcion,
+                onSeleccionar = { onTema(opcion) },
+                etiqueta = opcion.nombreVisible,
+                modifier = Modifier.testTag("tema_${opcion.name}"),
+            )
+        }
+    }
+}
+
+/**
+ * Fila "Fuente" (K-47): cuatro opciones excluyentes. Cada una muestra su nombre escrito en esa
+ * fuente y una muestra "Il1 O0 rn m" para comparar letras parecidas. La muestra se lee junto con el
+ * nombre en un solo elemento de accesibilidad (rol de opción y estado seleccionado).
+ */
+@Composable
+private fun ControlFuente(fuente: FuenteLectura, onFuente: (FuenteLectura) -> Unit) {
+    Text(
+        text = "Fuente",
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+        for (opcion in FuenteLectura.entries) {
+            val familia = familiaDe(opcion)
+            OpcionRadio(
+                seleccionada = fuente == opcion,
+                onSeleccionar = { onFuente(opcion) },
+                etiqueta = opcion.nombreVisible,
+                familia = familia,
+                muestra = "Il1 O0 rn m",
+                modifier = Modifier.testTag("fuente_${opcion.name}"),
+            )
+        }
     }
 }
 
 @Composable
-private fun OpcionTema(etiqueta: String, seleccionada: Boolean, onSeleccionar: () -> Unit) {
+private fun OpcionRadio(
+    seleccionada: Boolean,
+    onSeleccionar: () -> Unit,
+    etiqueta: String,
+    modifier: Modifier = Modifier,
+    familia: FontFamily? = null,
+    muestra: String? = null,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .selectable(selected = seleccionada, onClick = onSeleccionar, role = Role.RadioButton),
@@ -216,10 +266,19 @@ private fun OpcionTema(etiqueta: String, seleccionada: Boolean, onSeleccionar: (
     ) {
         RadioButton(selected = seleccionada, onClick = null)
         Spacer(modifier = Modifier.width(12.dp))
-        Text(text = etiqueta, style = MaterialTheme.typography.bodyLarge)
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            Text(text = etiqueta, style = MaterialTheme.typography.bodyLarge, fontFamily = familia)
+            if (muestra != null) {
+                Text(
+                    text = muestra,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = familia,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
-
 /** 1.25 -> "1,25" (coma decimal al estilo español, como el separador de miles de formatearNumero). */
 private fun textoInterlineado(valor: Float): String =
     String.format(Locale.forLanguageTag("es"), "%.2f", valor)
