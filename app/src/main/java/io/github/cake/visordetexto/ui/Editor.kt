@@ -1,5 +1,7 @@
 package io.github.cake.visordetexto.ui
 
+import android.content.Context
+import android.graphics.Typeface
 import android.text.InputType
 import android.view.Gravity
 import android.widget.EditText
@@ -38,16 +40,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.doOnPreDraw
 import androidx.core.widget.doAfterTextChanged
 import io.github.cake.visordetexto.EstadoOrtografia
+import io.github.cake.visordetexto.R
 import io.github.cake.visordetexto.ReemplazoEnEditor
+import io.github.cake.visordetexto.core.FuenteLectura
 import io.github.cake.visordetexto.core.analisis.muestraSegura
 import io.github.cake.visordetexto.core.ortografia.ErrorOrtografico
 import kotlinx.coroutines.flow.Flow
@@ -98,6 +104,24 @@ fun fragmentoContexto(texto: CharSequence, inicio: Int, fin: Int, radio: Int = 3
 fun sugerenciasMostrables(sugerencias: List<String>): List<String> =
     sugerencias.filter { it.isNotBlank() && muestraSegura(it, 200) == it }
 
+/**
+ * K-ola5: tipografía del EditText. Usa la fuente de lectura elegida; en archivos de código, siempre
+ * monoespaciada. Si Atkinson no se puede cargar, queda la sans del sistema.
+ */
+fun tipografiaEditor(contexto: Context, fuente: FuenteLectura, esCodigo: Boolean): Typeface {
+    if (esCodigo) return Typeface.MONOSPACE
+    return when (fuente) {
+        FuenteLectura.SANS -> Typeface.SANS_SERIF
+        FuenteLectura.SERIF -> Typeface.SERIF
+        FuenteLectura.MONO -> Typeface.MONOSPACE
+        FuenteLectura.ATKINSON -> try {
+            ResourcesCompat.getFont(contexto, R.font.atkinson_hyperlegible_regular) ?: Typeface.SANS_SERIF
+        } catch (e: Exception) {
+            Typeface.SANS_SERIF
+        }
+    }
+}
+
 /** Diálogo de descarte, compartido por Atrás, Cerrar y "abrir otro archivo". */
 @Composable
 fun DialogoDescartarCambios(alDescartar: () -> Unit, alSeguirEditando: () -> Unit) {
@@ -145,6 +169,9 @@ fun PantallaEditor(
     modifier: Modifier = Modifier,
     guardando: Boolean = false,
     alReemplazoRechazado: () -> Unit = {},
+    // K-ola5: fuente de lectura elegida; los archivos de código van siempre en monoespaciada.
+    fuente: FuenteLectura = FuenteLectura.SANS,
+    esCodigo: Boolean = false,
 ) {
     var confirmarDescarte by rememberSaveable { mutableStateOf(false) }
     val intentarCerrar: () -> Unit = {
@@ -160,6 +187,8 @@ fun PantallaEditor(
     val colorSeleccion = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f).toArgb()
     val alCambiarTextoVigente by rememberUpdatedState(alCambiarTexto)
     val alReemplazoRechazadoVigente by rememberUpdatedState(alReemplazoRechazado)
+    val contextoFuente = LocalContext.current
+    val tipografia = remember(fuente, esCodigo) { tipografiaEditor(contextoFuente, fuente, esCodigo) }
     // false hasta que el EditText termina su primer layout con el texto cargado.
     var textoListo by remember { mutableStateOf(false) }
 
@@ -226,11 +255,8 @@ fun PantallaEditor(
             for (aviso in avisos) {
                 Text(aviso, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(
-                TEXTO_COPIA_NO_CAMBIA_ORIGINAL,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // K-ola5: frase corta; la explicación completa va en el "(i)".
+            TextoConAyuda(texto = TEXTO_COPIA_NO_CAMBIA_ORIGINAL, tema = TemaAyuda.EDITAR_COPIA)
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -262,6 +288,7 @@ fun PantallaEditor(
                     }
                 },
                 update = { ed ->
+                    if (ed.typeface != tipografia) ed.typeface = tipografia
                     ed.setTextColor(colorTexto)
                     ed.setBackgroundColor(colorFondo)
                     ed.highlightColor = colorSeleccion
@@ -330,6 +357,8 @@ private fun PanelOrtografia(
     alIgnorar: (Int) -> Unit,
     alCerrar: () -> Unit,
 ) {
+    var ayudaOrtografia by rememberSaveable { mutableStateOf(false) }
+    if (ayudaOrtografia) DialogoAyuda(TextosAyuda.ORTOGRAFIA) { ayudaOrtografia = false }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -342,7 +371,10 @@ private fun PanelOrtografia(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Ortografía", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Ortografía", style = MaterialTheme.typography.titleSmall)
+                BotonAyuda(etiqueta = TextosAyuda.ORTOGRAFIA.titulo, alPulsar = { ayudaOrtografia = true })
+            }
             TextButton(
                 onClick = alCerrar,
                 modifier = Modifier

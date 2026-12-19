@@ -13,6 +13,8 @@ import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.android.generarPdf
 import io.github.cake.visordetexto.core.reparacion.ReparadorMojibake
+import io.github.cake.visordetexto.ui.MensajeGuardado
+import io.github.cake.visordetexto.ui.TextosAyuda
 import io.github.cake.visordetexto.ui.nombreConSufijo
 import io.github.cake.visordetexto.core.analisis.Analizador
 import io.github.cake.visordetexto.core.analisis.ResultadoAnalisis
@@ -115,6 +117,16 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     /** Texto pendiente para mostrar en un Snackbar; llamar a [mensajeMostrado] al mostrarlo. */
     val mensaje: StateFlow<String?> = _mensaje.asStateFlow()
 
+    private val _detalleMensaje = MutableStateFlow<String?>(null)
+
+    /** K-ola5: texto completo del último [mensaje] para la acción "Ver"; null si el mensaje ya lo dice todo. */
+    val detalleMensaje: StateFlow<String?> = _detalleMensaje.asStateFlow()
+
+    private fun publicar(m: MensajeGuardado) {
+        _detalleMensaje.value = m.detalle
+        _mensaje.value = m.texto
+    }
+
     private val _analisis = MutableStateFlow<EstadoAnalisis>(EstadoAnalisis.Inactivo)
 
     /** Estado del análisis de riesgo del archivo abierto (K-07r). */
@@ -137,8 +149,16 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
     private var trabajoApertura: Job? = null
     private var trabajoGuardado: Job? = null
 
+    /**
+     * K-ola5: nivel de los mensajes de guardado. `false` = "Guardado como X"; `true` = con sus avisos.
+     * Lo fija la interfaz según la preferencia "Información detallada"; no cambia lo que se escribe.
+     */
+    @Volatile
+    var informacionDetallada: Boolean = false
+
     fun mensajeMostrado() {
         _mensaje.value = null
+        _detalleMensaje.value = null
     }
 
     /**
@@ -405,13 +425,13 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                "No se pudo guardar el archivo reparado"
+                MensajeGuardado("No se pudo guardar el archivo reparado", null)
             }
-            _mensaje.value = texto
+            publicar(texto)
         }
     }
 
-    private fun escribirReparado(origen: Uri, destino: Uri, sugerido: String, cancelado: () -> Boolean): String {
+    private fun escribirReparado(origen: Uri, destino: Uri, sugerido: String, cancelado: () -> Boolean): MensajeGuardado {
         val resolver = getApplication<Application>().contentResolver
         val cantidad: Int
         try {
@@ -434,14 +454,16 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         } catch (e: DestinoEsOrigenException) {
-            return "No se puede sobrescribir el archivo original" // nunca se borra: es el original
+            return MensajeGuardado("No se puede sobrescribir el archivo original", null) // nunca se borra: es el original
         } catch (e: Throwable) {
             borrarDestinoSaf(resolver, destino)
             if (e is CancellationException) throw e
-            return "No se pudo guardar el archivo reparado"
+            return MensajeGuardado("No se pudo guardar el archivo reparado", null)
         }
         val nombre = MetadatosArchivo.consultar(resolver, destino).nombre ?: sugerido
-        return "Guardado: $nombre ($cantidad fragmentos reparados)"
+        val aviso = if (cantidad == 1) "Se reparó 1 fragmento." else "Se repararon $cantidad fragmentos."
+        // Un recuento de fragmentos reparados no es un aviso: en modo básico basta "Guardado como X".
+        return TextosAyuda.mensajeGuardado(nombre, aviso, informacionDetallada, importante = false)
     }
 
     /**
@@ -473,25 +495,25 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                "No se pudo guardar el archivo"
+                MensajeGuardado("No se pudo guardar el archivo", null)
             }
-            _mensaje.value = texto
+            publicar(texto)
         }
     }
 
     /** Fallo después de abrir el destino: se intenta borrar el archivo a medias y se muestra [mensaje]. */
     private class FalloGuardado(val mensaje: String) : Exception(mensaje)
 
-    private fun escribir(documento: Documento, origen: Uri, destino: Uri, formato: FormatoDocumento, sugerido: String): String {
+    private fun escribir(documento: Documento, origen: Uri, destino: Uri, formato: FormatoDocumento, sugerido: String): MensajeGuardado {
         val resolver = getApplication<Application>().contentResolver
         val salida = try {
             abrirSalidaSegura(resolver, origen, destino)
         } catch (e: DestinoEsOrigenException) {
-            return "No se puede sobrescribir el archivo original" // nunca se borra: es el original
+            return MensajeGuardado("No se puede sobrescribir el archivo original", null) // nunca se borra: es el original
         }
         if (salida == null) {
             borrarDestino(destino)
-            return "No se pudo guardar el archivo"
+            return MensajeGuardado("No se pudo guardar el archivo", null)
         }
         var conAvisos = documento.avisos.isNotEmpty()
         try {
@@ -511,10 +533,11 @@ class DocumentoViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (e: Throwable) {
             borrarDestino(destino)
             if (e is CancellationException) throw e
-            return (e as? FalloGuardado)?.mensaje ?: "No se pudo guardar el archivo"
+            return MensajeGuardado((e as? FalloGuardado)?.mensaje ?: "No se pudo guardar el archivo", null)
         }
         val nombre = MetadatosArchivo.consultar(resolver, destino).nombre ?: sugerido
-        return "Guardado: $nombre" + if (conAvisos) " (con avisos)" else ""
+        val aviso = if (conAvisos) "Con avisos: parte del contenido se simplificó al convertir." else null
+        return TextosAyuda.mensajeGuardado(nombre, aviso, informacionDetallada)
     }
 
     /** Borra el archivo de destino a medias, si el proveedor lo permite; si no, se ignora. */

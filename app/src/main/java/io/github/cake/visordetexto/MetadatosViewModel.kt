@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.DestinoEsOrigenException
+import io.github.cake.visordetexto.android.MetadatosArchivo
+import io.github.cake.visordetexto.core.analisis.muestraSegura
+import io.github.cake.visordetexto.ui.MensajeGuardado
+import io.github.cake.visordetexto.ui.TextosAyuda
 import io.github.cake.visordetexto.android.abrirSalidaSegura
 import io.github.cake.visordetexto.android.borrarDestinoSaf
 import io.github.cake.visordetexto.android.esElOrigen
@@ -51,12 +55,22 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
     /** Texto pendiente para el Snackbar; llamar a [mensajeMostrado] al mostrarlo. */
     val mensaje: StateFlow<String?> = _mensaje.asStateFlow()
 
+    private val _detalleMensaje = MutableStateFlow<String?>(null)
+
+    /** K-ola5: texto completo del último [mensaje] para la acción "Ver"; null si el mensaje ya lo dice todo. */
+    val detalleMensaje: StateFlow<String?> = _detalleMensaje.asStateFlow()
+
     private var archivo: ArchivoActual? = null
     private var trabajoLectura: Job? = null
     private var trabajoGuardado: Job? = null
 
+    /** K-ola5: nivel de los mensajes de guardado (ver DocumentoViewModel.informacionDetallada). */
+    @Volatile
+    var informacionDetallada: Boolean = false
+
     fun mensajeMostrado() {
         _mensaje.value = null
+        _detalleMensaje.value = null
     }
 
     /** Abre el panel y lee los metadatos de [actual] en segundo plano. */
@@ -115,9 +129,10 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                "No se pudo guardar la copia"
+                MensajeGuardado("No se pudo guardar la copia", null)
             }
-            _mensaje.value = texto
+            _detalleMensaje.value = texto.detalle
+            _mensaje.value = texto.texto
         }
     }
 
@@ -125,7 +140,7 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
         actual: ArchivoActual,
         formato: FormatoDocumento,
         destino: Uri,
-    ): String {
+    ): MensajeGuardado {
         val resolver = getApplication<Application>().contentResolver
         try {
             val entrada = resolver.openInputStream(actual.uri) ?: throw java.io.IOException("sin entrada")
@@ -138,20 +153,27 @@ class MetadatosViewModel(application: Application) : AndroidViewModel(applicatio
             val resultado = entrada.use { e -> salida.use { s -> LimpiadorMetadatos.limpiar(formato, e, s) } }
             when (resultado) {
                 is ResultadoLimpieza.Exito -> {
-                    val aviso = if (resultado.observaciones.isNotEmpty()) " (revisa las observaciones)" else ""
-                    return "Copia guardada sin ${resultado.camposQuitados} campos de metadatos$aviso"
+                    val observar = if (resultado.observaciones.isNotEmpty()) " Revisa las observaciones del panel." else ""
+                    val aviso = "Se quitaron ${resultado.camposQuitados} campos de metadatos.$observar"
+                    val nombre = MetadatosArchivo.consultar(resolver, destino).nombre
+                        ?: destino.lastPathSegment ?: "copia"
+                    // Solo las observaciones son un aviso; el recuento de campos quitados no.
+                    return TextosAyuda.mensajeGuardado(
+                        muestraSegura(nombre, 80), aviso, informacionDetallada,
+                        importante = resultado.observaciones.isNotEmpty(),
+                    )
                 }
                 is ResultadoLimpieza.Error -> {
                     borrarDestinoSaf(resolver, destino)
-                    return "No se pudo guardar la copia: ${resultado.detalle}"
+                    return MensajeGuardado("No se pudo guardar la copia: ${resultado.detalle}", null)
                 }
             }
         } catch (e: DestinoEsOrigenException) {
-            return "No se puede sobrescribir el archivo original" // nunca se borra: es el original
+            return MensajeGuardado("No se puede sobrescribir el archivo original", null) // nunca se borra: es el original
         } catch (e: Throwable) {
             borrarDestinoSaf(resolver, destino)
             if (e is CancellationException) throw e
-            return "No se pudo guardar la copia"
+            return MensajeGuardado("No se pudo guardar la copia", null)
         }
     }
 }

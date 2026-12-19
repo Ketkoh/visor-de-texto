@@ -141,9 +141,11 @@ class K48DisponibilidadHerramientasTest {
     }
 
     @Test
-    fun K48_disponibilidad_leerEnVozAltaSoloBloquesOTxtEnTexto() {
+    fun K48_disponibilidad_leerEnVozAltaBloquesOTxtOSinFormatoEnTexto() {
         for (ruta in RutaVista.values()) for (f in listOf<FormatoDocumento?>(null) + FormatoDocumento.values()) {
-            val esperado = ruta == RutaVista.BLOQUES || (ruta == RutaVista.TEXTO && f == FormatoDocumento.TXT)
+            // K-ola5 (e): también texto sin formato reconocido (null) en el visor de texto.
+            val esperado = ruta == RutaVista.BLOQUES ||
+                (ruta == RutaVista.TEXTO && (f == FormatoDocumento.TXT || f == null))
             val e = estadoHerramientas(ruta, f, false, null).last()
             if (ruta == RutaVista.OTRA && f == null) continue
             assertEquals("$ruta $f", Herramienta.LEER_EN_VOZ_ALTA, e.herramienta)

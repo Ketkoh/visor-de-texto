@@ -49,6 +49,8 @@ fun BarraBusqueda(
     busquedaHabilitada: Boolean = true,
     mensajeNoDisponible: String? = null,
     modifier: Modifier = Modifier,
+    // K-ola5: en la vista de bloques el resultado es un bloque, no una línea.
+    textoEncontrada: (Long) -> String = { "Encontrado en la línea ${formatearMiles(it)}" },
 ) {
     val buscando = estado is EstadoBusqueda.Buscando
     val esquema = MaterialTheme.colorScheme
@@ -115,7 +117,7 @@ fun BarraBusqueda(
                     Text("Buscando…", style = MaterialTheme.typography.bodyMedium, color = esquema.onSurface)
                 }
             }
-            is EstadoBusqueda.Encontrada -> TextoEstado("Encontrado en la línea ${formatearMiles(estado.linea)}")
+            is EstadoBusqueda.Encontrada -> TextoEstado(textoEncontrada(estado.linea))
             is EstadoBusqueda.EncontradaSinLineaAun -> TextoEstado("Encontrado más adelante; espera a que termine el índice")
             EstadoBusqueda.LlegoAlFinal -> TextoEstado("Llegó al final. Pulsa Siguiente para volver al inicio")
             EstadoBusqueda.NoEncontrada -> TextoEstado("Sin resultados")

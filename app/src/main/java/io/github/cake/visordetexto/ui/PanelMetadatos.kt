@@ -18,23 +18,27 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.cake.visordetexto.EstadoMetadatos
 import io.github.cake.visordetexto.core.analisis.muestraSegura
+import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.metadatos.InformeMetadatos
 
 const val TEXTO_SIN_METADATOS = "No se encontraron metadatos."
 const val TEXTO_METADATOS_NO_LEIDOS = "No se pudieron leer los metadatos de este archivo."
-const val TEXTO_SOLO_VER = "En este formato los metadatos solo se pueden ver."
 const val TEXTO_GUARDAR_COPIA = "Guardar copia sin metadatos"
 
 /**
  * Panel "Metadatos del documento" (K-19): campos (etiqueta, valor y origen), observaciones con
  * viñetas y, si el formato lo permite, el botón para guardar una copia sin metadatos. La copia es una
  * reducción de riesgo, no una garantía, y el archivo original no se modifica.
+ *
+ * K-ola5: [formato] es el formato real del archivo, para la nota "En RTF no se puede guardar una copia
+ * sin metadatos; solo se pueden ver." (ver [textoSoloVerMetadatos]). La explicación va en el "(i)".
  */
 @Composable
 fun PanelMetadatos(
     estado: EstadoMetadatos,
     alGuardarCopia: () -> Unit,
     alCerrar: () -> Unit,
+    formato: FormatoDocumento? = null,
 ) {
     AlertDialog(
         onDismissRequest = alCerrar,
@@ -48,10 +52,11 @@ fun PanelMetadatos(
                 modifier = Modifier.testTag("panel_metadatos").verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                TextoConAyuda(texto = TextosAyuda.METADATOS.corto, tema = TemaAyuda.METADATOS)
                 when (estado) {
                     is EstadoMetadatos.Cargando -> CircularProgressIndicator(modifier = Modifier.testTag("indicador_metadatos"))
                     is EstadoMetadatos.NoDisponible -> Text(TEXTO_METADATOS_NO_LEIDOS, style = MaterialTheme.typography.bodyLarge)
-                    is EstadoMetadatos.Listo -> ContenidoInforme(estado.informe, alGuardarCopia)
+                    is EstadoMetadatos.Listo -> ContenidoInforme(estado.informe, alGuardarCopia, formato)
                 }
             }
         },
@@ -60,7 +65,7 @@ fun PanelMetadatos(
 }
 
 @Composable
-private fun ContenidoInforme(informe: InformeMetadatos, alGuardarCopia: () -> Unit) {
+private fun ContenidoInforme(informe: InformeMetadatos, alGuardarCopia: () -> Unit, formato: FormatoDocumento?) {
     if (informe.campos.isEmpty()) {
         Text(TEXTO_SIN_METADATOS, style = MaterialTheme.typography.bodyLarge)
     } else {
@@ -95,7 +100,7 @@ private fun ContenidoInforme(informe: InformeMetadatos, alGuardarCopia: () -> Un
         ) { Text(TEXTO_GUARDAR_COPIA) }
     } else {
         Text(
-            TEXTO_SOLO_VER,
+            textoSoloVerMetadatos(formato),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

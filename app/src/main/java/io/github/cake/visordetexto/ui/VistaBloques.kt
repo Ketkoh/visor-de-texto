@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -118,6 +118,8 @@ fun VistaBloques(
     colorTexto: Color = Color.Unspecified,
     colorFondo: Color = Color.Unspecified,
     filas: List<FilaPreparada>? = null,
+    // K-ola5: estado elevado para buscar, guardar y restaurar la posición de lectura.
+    estadoLista: LazyListState = rememberLazyListState(),
 ) {
     val filasVista = filas ?: remember(documento) { prepararFilas(documento) }
     val desplazamientos = remember(filasVista) { HashMap<Int, ScrollState>() }
@@ -125,6 +127,7 @@ fun VistaBloques(
     val estilo = EstiloLectura(ajustes.tamanoFuente.toFloat(), ajustes.interlineado, color, familiaDe(ajustes.fuente))
     val fondo = if (colorFondo == Color.Unspecified) Modifier else Modifier.background(colorFondo)
     LazyColumn(
+        state = estadoLista,
         modifier = modifier.fillMaxSize().then(fondo).testTag("vista_bloques"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -294,29 +297,6 @@ fun etiquetaGuardar(formato: FormatoDocumento): String = when (formato) {
     else -> "Guardar como ${formato.name}"
 }
 
-/** Botón "Convertir" de la barra superior con su menú de destinos. */
-@Composable
-fun MenuConvertir(opciones: List<FormatoDocumento>, alElegir: (FormatoDocumento) -> Unit) {
-    var abierto by rememberSaveable { mutableStateOf(false) }
-    Box {
-        TextButton(
-            onClick = { abierto = true },
-            modifier = Modifier.semantics { contentDescription = "Convertir y guardar una copia" },
-        ) { Text("Convertir") }
-        DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
-            for (f in opciones) {
-                DropdownMenuItem(
-                    text = { Text(etiquetaGuardar(f)) },
-                    onClick = {
-                        abierto = false
-                        alElegir(f)
-                    },
-                )
-            }
-        }
-    }
-}
-
 /** Diálogo previo a guardar un PDF, con el texto exacto de [AVISO_FIDELIDAD_PDF]. */
 @Composable
 fun DialogoAvisoPdf(alContinuar: () -> Unit, alCancelar: () -> Unit) {
@@ -341,6 +321,7 @@ fun ContenidoDocumento(
     alAbrirComoTexto: (android.net.Uri) -> Unit,
     colorTexto: Color = Color.Unspecified,
     colorFondo: Color = Color.Unspecified,
+    estadoBloques: LazyListState? = null,
 ) {
     when (estado) {
         EstadoDocumento.Texto -> Unit
@@ -380,6 +361,7 @@ fun ContenidoDocumento(
                 colorTexto = colorTexto,
                 colorFondo = colorFondo,
                 filas = estado.filas,
+                estadoLista = estadoBloques ?: rememberLazyListState(),
             )
         }
     }

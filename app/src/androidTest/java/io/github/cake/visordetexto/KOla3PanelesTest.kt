@@ -10,7 +10,8 @@ import io.github.cake.visordetexto.core.metadatos.InformeMetadatos
 import io.github.cake.visordetexto.ui.PanelMetadatos
 import io.github.cake.visordetexto.ui.TEXTO_METADATOS_NO_LEIDOS
 import io.github.cake.visordetexto.ui.TEXTO_SIN_METADATOS
-import io.github.cake.visordetexto.ui.TEXTO_SOLO_VER
+import io.github.cake.visordetexto.core.documento.FormatoDocumento
+import io.github.cake.visordetexto.ui.textoSoloVerMetadatos
 import io.github.cake.visordetexto.ui.theme.VisorDeTextoTheme
 import org.junit.Rule
 import org.junit.Test
@@ -23,8 +24,8 @@ class KOla3PanelesTest {
     @get:Rule
     val regla = createComposeRule()
 
-    private fun mostrar(estado: EstadoMetadatos) {
-        regla.setContent { VisorDeTextoTheme { PanelMetadatos(estado, alGuardarCopia = {}, alCerrar = {}) } }
+    private fun mostrar(estado: EstadoMetadatos, formato: FormatoDocumento? = null) {
+        regla.setContent { VisorDeTextoTheme { PanelMetadatos(estado, alGuardarCopia = {}, alCerrar = {}, formato = formato) } }
     }
 
     private val informe = InformeMetadatos(
@@ -53,8 +54,10 @@ class KOla3PanelesTest {
 
     @Test
     fun K19b_panel_formatoSoloVerNoTieneBotonYMuestraLaNota() {
-        mostrar(EstadoMetadatos.Listo(informe.copy(sePuedeLimpiar = false)))
-        regla.onNodeWithText(TEXTO_SOLO_VER).assertIsDisplayed()
+        // K-ola5: la nota nombra el formato real (RTF).
+        mostrar(EstadoMetadatos.Listo(informe.copy(sePuedeLimpiar = false)), FormatoDocumento.RTF)
+        regla.onNodeWithText("En RTF no se puede guardar una copia sin metadatos; solo se pueden ver.").assertIsDisplayed()
+        regla.onNodeWithText(textoSoloVerMetadatos(FormatoDocumento.RTF)).assertIsDisplayed()
         regla.onNodeWithTag("boton_copia_sin_metadatos").assertDoesNotExist()
     }
 

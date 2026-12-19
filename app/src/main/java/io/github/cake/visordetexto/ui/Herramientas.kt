@@ -43,7 +43,8 @@ val FORMATOS_CON_METADATOS: Set<FormatoDocumento> = setOf(
 /**
  * Entradas del menú para el archivo abierto, en orden de aparición. Lista vacía = el botón no se muestra.
  *
- *  - "Leer en voz alta" y "Reparar caracteres": vista de bloques, y TXT en el visor de texto. En PDF, no.
+ *  - "Leer en voz alta": vista de bloques, y TXT o texto sin formato reconocido en el visor de texto.
+ *  - "Reparar caracteres": vista de bloques, y TXT en el visor de texto. En PDF, ninguna de las dos.
  *  - "Deshacer reparación" reemplaza a "Reparar caracteres" solo en bloques y mientras haya un original guardado.
  *  - "Metadatos": DOCX, XLSX, PPTX, ODT, ODS, ODP, PDF y RTF, en cualquier ruta.
  *  - "Editar (guarda una copia)" (K-24): TXT en el visor de texto, y MD en el visor de texto o en bloques.
@@ -55,9 +56,11 @@ fun entradasHerramientas(
     hayOriginalReparado: Boolean,
 ): List<EntradaHerramienta> {
     val texto = ruta == RutaVista.BLOQUES || (ruta == RutaVista.TEXTO && formato == FormatoDocumento.TXT)
+    // K-ola5 (e): misma regla que estadoHerramientas para LEER_EN_VOZ_ALTA.
+    val leer = texto || (ruta == RutaVista.TEXTO && formato == null)
     return buildList {
+        if (leer) add(EntradaHerramienta.LEER_EN_VOZ_ALTA)
         if (texto) {
-            add(EntradaHerramienta.LEER_EN_VOZ_ALTA)
             val deshacer = hayOriginalReparado && ruta == RutaVista.BLOQUES
             add(if (deshacer) EntradaHerramienta.DESHACER_REPARACION else EntradaHerramienta.REPARAR_CARACTERES)
         }
