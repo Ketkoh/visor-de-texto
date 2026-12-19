@@ -228,11 +228,18 @@ class ExploradorZipViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    /** Nombre que debe usar el visor para [uri]: el que tenía dentro del ZIP; null si no salió de un ZIP. */
+    /**
+     * Nombre que debe usar el visor para un file:// (el sistema no informa nombre en ese caso): el que tenía
+     * dentro del ZIP si salió de uno; si no, el último segmento de la ruta. Null para content:// (lo da el sistema).
+     */
     fun nombrePara(uri: Uri): String? {
         if (uri.scheme != "file") return null
         _extraido.value?.let { if (it.uri == uri) return it.nombreVisible }
-        return _pila.value.lastOrNull { it.uri == uri }?.nombre
+        _pila.value.lastOrNull { it.uri == uri }?.let { return it.nombre }
+        // Un archivo de la caché sin registro (por ejemplo, tras recrear el proceso) no muestra su nombre interno.
+        val carpetaCache = File(getApplication<Application>().cacheDir, CacheZip.NOMBRE_CARPETA).absolutePath
+        if ((uri.path ?: return null).startsWith(carpetaCache)) return null
+        return uri.lastPathSegment
     }
 
     private fun cargarIndice(uri: Uri) {

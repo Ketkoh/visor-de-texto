@@ -726,7 +726,7 @@ private fun VisorApp(
     val nivelZip = pilaZip.lastOrNull()
     val esZipListo = listo != null && listo.formato == FormatoDocumento.ZIP && nivelZip?.uri == listo.uri
     var verComoTabla by rememberSaveable(listo?.uri?.toString()) { mutableStateOf(false) }
-    val explorando = esZipListo && !verComoTabla && nivelZip != null
+    val explorando = esZipListo && !verComoTabla
     var filtroVisible by rememberSaveable(nivelZip?.uri?.toString(), nivelZip?.ruta) { mutableStateOf(false) }
     var filtroZip by rememberSaveable(nivelZip?.uri?.toString(), nivelZip?.ruta) { mutableStateOf("") }
     var ordenZip by rememberSaveable { mutableStateOf(OrdenZip.NOMBRE) }
@@ -888,13 +888,12 @@ private fun VisorApp(
         null
     } else {
         {
-            val nivel = nivelZip
             when {
                 // K-ola6 (Z1): un ZIP se muestra como explorador de carpetas; la tabla queda en "Ver como tabla".
-                explorando && nivel != null -> ExploradorZip(
-                    nombreZip = nivel.nombre,
-                    ruta = nivel.ruta,
-                    indice = nivel.indice,
+                explorando -> ExploradorZip(
+                    nombreZip = nivelZip.nombre,
+                    ruta = nivelZip.ruta,
+                    indice = nivelZip.indice,
                     filtroVisible = filtroVisible,
                     filtro = filtroZip,
                     alCambiarFiltro = { filtroZip = it },
@@ -1020,13 +1019,13 @@ private fun VisorApp(
     // ZIP que salió de otro) vuelve al ZIP, en la misma carpeta; en la raíz hace lo de siempre (inicio).
     val volver: () -> Unit = {
         when {
-            explorando && nivelZip != null && nivelZip.ruta.isNotEmpty() -> zipVm.subir()
+            explorando && nivelZip.ruta.isNotEmpty() -> zipVm.subir()
             zipVm.hayZipAnterior() -> onVolverAlZip()
             else -> onVolverInicio()
         }
     }
     val descripcionVolver = when {
-        explorando && nivelZip != null && nivelZip.ruta.isNotEmpty() -> "Subir a la carpeta anterior"
+        explorando && nivelZip.ruta.isNotEmpty() -> "Subir a la carpeta anterior"
         extraido != null -> "Volver a ${extraido?.nombreZip}"
         pilaZip.size > 1 -> "Volver a ${pilaZip[pilaZip.size - 2].nombre}"
         else -> "Volver al inicio"
