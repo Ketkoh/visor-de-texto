@@ -743,8 +743,11 @@ private fun VisorApp(
         val p = estadoPagina
         if (enPagina && p is EstadoPaginaHtml.NoDisponible) {
             modoHtml = ModoHtml.TEXTO
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(p.motivo)
+            // En otro alcance: volver a Texto cambia las claves de este efecto y lo cancelaría.
+            alcance.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(p.motivo)
+            }
         }
     }
     val alFallarPagina: () -> Unit = {

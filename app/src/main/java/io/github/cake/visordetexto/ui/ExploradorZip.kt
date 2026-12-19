@@ -52,6 +52,7 @@ import io.github.cake.visordetexto.IndiceExplorador
 import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.zip.ElementoCarpeta
 import io.github.cake.visordetexto.core.zip.EntradaZip
+import io.github.cake.visordetexto.core.zip.MigaZip
 import io.github.cake.visordetexto.core.zip.contenidoDeCarpeta
 import io.github.cake.visordetexto.core.zip.migasDe
 
@@ -115,7 +116,7 @@ fun ExploradorZip(
 
 @Composable
 private fun Migas(nombreZip: String, ruta: String, alIrA: (String) -> Unit) {
-    val migas = remember(ruta) { listOf(io.github.cake.visordetexto.core.zip.MigaZip(nombreZip, "")) + migasDe(ruta) }
+    val migas = remember(nombreZip, ruta) { listOf(MigaZip(nombreZip, "")) + migasDe(ruta) }
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -217,7 +217,9 @@ class ExploradorZipViewModel(application: Application) : AndroidViewModel(applic
                 }
                 else -> {
                     cerrar()
-                    _pila.value = listOf(NivelZip(uri, nombre ?: "archivo.zip", 0, contenedor = null))
+                    // Un file:// no informa nombre: se usa el último segmento de la ruta.
+                    val visible = nombre ?: uri.takeIf { it.scheme == "file" }?.lastPathSegment ?: "archivo.zip"
+                    _pila.value = listOf(NivelZip(uri, visible, 0, contenedor = null))
                     cargarIndice(uri)
                 }
             }
