@@ -77,23 +77,24 @@ fun PantallaInicio(
             Text("Abrir archivo", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(modifier = Modifier.height(32.dp))
-        Text(
-            "Recientes",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.semantics { heading() },
-        )
+        // K-ola5 (P3): el "(i)" va junto al título y se ve siempre, haya o no archivos en la lista.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Recientes",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { heading() },
+            )
+            BotonAyuda(etiqueta = TextosAyuda.RECIENTES.titulo, alPulsar = { ayudaRecientes = true })
+        }
         Spacer(modifier = Modifier.height(8.dp))
         if (recientes.isEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    TEXTO_RECIENTES_VACIO,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                BotonAyuda(etiqueta = TextosAyuda.RECIENTES.titulo, alPulsar = { ayudaRecientes = true })
-            }
+            Text(
+                TEXTO_RECIENTES_VACIO,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.weight(1f))
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().testTag("lista_recientes")) {

@@ -12,8 +12,9 @@ import androidx.activity.result.contract.ActivityResultContract
 data class SolicitudGuardado(val mime: String, val nombre: String)
 
 /**
- * K-ola5: selector del sistema para crear un archivo nuevo (ACTION_CREATE_DOCUMENT), igual que
- * [CrearDocumentoConMime], pero que abre en la carpeta del último destino guardado.
+ * K-ola5: selector del sistema para crear un archivo nuevo (ACTION_CREATE_DOCUMENT) con el tipo MIME
+ * elegido en cada uso. Abre en la carpeta del último destino guardado. La app nunca escribe en una
+ * ruta por su cuenta: siempre pasa por el selector (SAF).
  *
  * En API 26 o superior pasa [DocumentsContract.EXTRA_INITIAL_URI] con [carpetaInicial]; si no hay
  * destino previo, si la API es menor o si algo falla, se omite y el selector abre donde decida el

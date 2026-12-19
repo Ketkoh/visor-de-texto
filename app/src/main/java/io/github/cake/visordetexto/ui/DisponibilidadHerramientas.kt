@@ -106,7 +106,10 @@ private fun reparar(ruta: RutaVista, formato: FormatoDocumento?): EstadoHerramie
 private fun leerEnVozAlta(ruta: RutaVista, formato: FormatoDocumento?): EstadoHerramienta {
     val h = Herramienta.LEER_EN_VOZ_ALTA
     return when {
-        ruta == RutaVista.BLOQUES || (ruta == RutaVista.TEXTO && formato == FormatoDocumento.TXT) -> ok(h)
+        // K-ola5 (e): en el visor de texto se narran las líneas tal cual (narrarLineas no depende del
+        // formato), así que vale para TXT y para texto sin formato reconocido (un .py, por ejemplo).
+        ruta == RutaVista.BLOQUES -> ok(h)
+        ruta == RutaVista.TEXTO && (formato == FormatoDocumento.TXT || formato == null) -> ok(h)
         ruta == RutaVista.PDF -> no(h, "La lectura en voz alta no está disponible para PDF.")
         else -> no(h, "Abre un archivo de texto o un documento.")
     }

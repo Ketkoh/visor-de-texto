@@ -13,6 +13,7 @@ import io.github.cake.visordetexto.core.documento.Parrafo
 import io.github.cake.visordetexto.core.documento.Separador
 import io.github.cake.visordetexto.core.documento.Tabla
 import io.github.cake.visordetexto.core.documento.Tramo
+import io.github.cake.visordetexto.core.documento.anchoNumeroLinea
 
 /*
  * K-ola5: lógica pura de la interfaz de lectura (sin Compose ni Android), para probarla con JUnit
@@ -112,6 +113,30 @@ fun nombreTipo(formato: FormatoDocumento?): String = when (formato) {
 /** En la vista de texto: los archivos de código siempre llevan números; el resto, solo si se activó la opción. */
 fun mostrarNumerosDeLinea(esCodigo: Boolean, opcionNumerosTxt: Boolean): Boolean = esCodigo || opcionNumerosTxt
 
+/** Dígitos reservados para los números de línea mientras no hay con qué estimar el total. */
+const val DIGITOS_MINIMOS_NUMERO = 4
+
+/**
+ * K-ola5 (P6): dígitos de la columna de números, estables mientras se indexa.
+ *
+ * Con el total conocido se usa el total. Mientras se indexa, se estima el total con [progreso]
+ * (líneas conocidas / progreso) y, sin progreso útil (< 1 %), se reservan [DIGITOS_MINIMOS_NUMERO].
+ * Nunca devuelve menos que [anterior]: el ancho solo crece, no salta hacia atrás.
+ */
+fun digitosNumeroLinea(totalLineas: Long?, lineasConocidas: Long, progreso: Float, anterior: Int): Int {
+    val estimado: Long? = when {
+        totalLineas != null -> totalLineas
+        progreso >= 0.01f -> (lineasConocidas / progreso.toDouble()).toLong()
+        else -> null
+    }
+    val digitos = if (estimado == null) {
+        DIGITOS_MINIMOS_NUMERO
+    } else {
+        anchoNumeroLinea(maxOf(estimado, lineasConocidas))
+    }
+    return maxOf(anterior, digitos)
+}
+
 // ---- Posición de lectura ----
 
 /** Posición que se guarda en recientes: número de línea (desde 1) en TEXTO e índice de fila en BLOQUES. */
@@ -185,4 +210,23 @@ fun buscarEnFilas(textos: List<String>, consulta: String, ignorarMayusculas: Boo
         if (heno.contains(aguja)) return ResultadoBusquedaFilas.Encontrada(i)
     }
     return if (ultima == null) ResultadoBusquedaFilas.SinResultados else ResultadoBusquedaFilas.AlFinal
+}
+
+/** K-ola5 (a): columnas que se reservan como máximo para una línea de código sin ajuste. */
+const val COLUMNAS_MAXIMAS_SIN_AJUSTE = 4096
+
+/** Ancho máximo, en píxeles, del contenido desplazable sin ajuste (límite seguro de Compose). */
+const val ANCHO_MAXIMO_SIN_AJUSTE_PX = 60_000
+
+/**
+ * K-ola5 (a): ancho del contenido cuando el código no se ajusta: la parte fija [fijoPx] (márgenes y
+ * números) más [columnas] caracteres monoespaciados de [anchoCaracterPx], con un carácter de holgura.
+ * Nunca es menor que la vista ([anchoVistaPx]) ni mayor que [ANCHO_MAXIMO_SIN_AJUSTE_PX]; las
+ * columnas se limitan a [COLUMNAS_MAXIMAS_SIN_AJUSTE].
+ */
+fun anchoSinAjustePx(columnas: Int, anchoCaracterPx: Float, fijoPx: Int, anchoVistaPx: Int): Int {
+    val cols = columnas.coerceIn(0, COLUMNAS_MAXIMAS_SIN_AJUSTE) + 1
+    val contenido = fijoPx.toDouble() + cols * anchoCaracterPx.toDouble()
+    val ancho = kotlin.math.ceil(contenido).toLong().coerceAtMost(ANCHO_MAXIMO_SIN_AJUSTE_PX.toLong()).toInt()
+    return maxOf(ancho, anchoVistaPx.coerceAtMost(ANCHO_MAXIMO_SIN_AJUSTE_PX))
 }

@@ -21,7 +21,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -79,7 +82,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.IntOffset
+import io.github.cake.visordetexto.ui.COLUMNAS_MAXIMAS_SIN_AJUSTE
+import io.github.cake.visordetexto.ui.anchoSinAjustePx
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -124,7 +137,6 @@ import io.github.cake.visordetexto.core.TipoArchivo
 import io.github.cake.visordetexto.core.coloresAltoContraste
 import io.github.cake.visordetexto.core.documento.FilaPreparada
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
-import io.github.cake.visordetexto.core.documento.anchoNumeroLinea
 import io.github.cake.visordetexto.core.documento.esArchivoDeCodigo
 import io.github.cake.visordetexto.core.documento.nombreSalida
 import io.github.cake.visordetexto.core.documento.opcionesConversion
@@ -157,7 +169,9 @@ import io.github.cake.visordetexto.ui.camposInformacion
 import io.github.cake.visordetexto.ui.estadoHerramientas
 import io.github.cake.visordetexto.ui.formatearMiles
 import io.github.cake.visordetexto.ui.indiceParaRestaurar
+import io.github.cake.visordetexto.ui.digitosNumeroLinea
 import io.github.cake.visordetexto.ui.mimeDe
+import io.github.cake.visordetexto.ui.mostrarMensaje
 import io.github.cake.visordetexto.ui.mostrarNumerosDeLinea
 import io.github.cake.visordetexto.ui.nombreConSufijo
 import io.github.cake.visordetexto.ui.nombreTipo
@@ -433,6 +447,7 @@ private fun VisorApp(
     // K-ola5: preferencias de la interfaz, con efecto inmediato.
     var detallado by rememberSaveable { mutableStateOf(preferencias.informacionDetallada) }
     var numerosTxt by rememberSaveable { mutableStateOf(preferencias.numerosLineaTxt) }
+    var ajustarCodigo by rememberSaveable { mutableStateOf(preferencias.ajustarCodigo) }
 
     // K-ola5 (I8): todos los selectores de guardado abren en la carpeta del último destino.
     val contratoGuardado = remember {
@@ -465,9 +480,12 @@ private fun VisorApp(
     }
     val snackbar = remember { SnackbarHostState() }
     val alcance = rememberCoroutineScope()
+    // K-ola5 (P4): un guardado con avisos en modo básico dice "(con avisos)" y ofrece "Ver".
+    var detalleGuardado by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(mensajeDoc) {
         mensajeDoc?.let {
-            snackbar.showSnackbar(it)
+            val detalle = documentoVm.detalleMensaje.value
+            mostrarMensaje(snackbar, it, detalle)?.let { d -> detalleGuardado = d }
             documentoVm.mensajeMostrado()
         }
     }
@@ -501,7 +519,8 @@ private fun VisorApp(
     }
     LaunchedEffect(mensajeMetadatos) {
         mensajeMetadatos?.let {
-            snackbar.showSnackbar(it)
+            val detalle = metadatosVm.detalleMensaje.value
+            mostrarMensaje(snackbar, it, detalle)?.let { d -> detalleGuardado = d }
             metadatosVm.mensajeMostrado()
         }
     }
@@ -532,7 +551,8 @@ private fun VisorApp(
     }
     LaunchedEffect(mensajeEdicion) {
         mensajeEdicion?.let {
-            snackbar.showSnackbar(it)
+            val detalle = edicionVm.detalleMensaje.value
+            mostrarMensaje(snackbar, it, detalle)?.let { d -> detalleGuardado = d }
             edicionVm.mensajeMostrado()
         }
     }
@@ -543,6 +563,14 @@ private fun VisorApp(
             edicionVm.cerrar()
             alcance.launch { snackbar.showSnackbar(e.mensaje) }
         }
+    }
+    detalleGuardado?.let { d ->
+        AlertDialog(
+            onDismissRequest = { detalleGuardado = null },
+            title = { Text("Avisos del guardado") },
+            text = { Text(d, modifier = Modifier.testTag("detalle_guardado")) },
+            confirmButton = { TextButton(onClick = { detalleGuardado = null }) { Text("Cerrar") } },
+        )
     }
     abrirPendiente?.let { uriPendiente ->
         DialogoDescartarCambios(
@@ -688,10 +716,10 @@ private fun VisorApp(
     // K-07r: botón y panel "Análisis". El panel solo existe con un resultado; no bloquea la vista.
     val estadoAnalisis by documentoVm.analisis.collectAsState()
     var panelAnalisisVisible by rememberSaveable { mutableStateOf(false) }
-    val botonAnalisis: (@Composable () -> Unit)? = if (estadoAnalisis is EstadoAnalisis.Inactivo) {
+    val botonAnalisis: (@Composable (Modifier) -> Unit)? = if (estadoAnalisis is EstadoAnalisis.Inactivo) {
         null
     } else {
-        { BotonAnalisis(estadoAnalisis) { panelAnalisisVisible = true } }
+        { m: Modifier -> BotonAnalisis(estadoAnalisis, m) { panelAnalisisVisible = true } }
     }
     val resultadoAnalisis = (estadoAnalisis as? EstadoAnalisis.Listo)?.resultado
     LaunchedEffect(resultadoAnalisis == null) {
@@ -712,6 +740,11 @@ private fun VisorApp(
             onNumerosLineaTxt = {
                 numerosTxt = it
                 preferencias.numerosLineaTxt = it
+            },
+            ajustarCodigo = ajustarCodigo,
+            onAjustarCodigo = {
+                ajustarCodigo = it
+                preferencias.ajustarCodigo = it
             },
             informacionDetallada = detallado,
             onInformacionDetallada = {
@@ -863,6 +896,7 @@ private fun VisorApp(
                         estadoListaBloques = estadoBloques,
                         esCodigo = esCodigo,
                         numerosTxt = numerosTxt,
+                        ajustarCodigo = ajustarCodigo,
                         claveArchivo = uriAbierta?.toString(),
                         alCambiarVisibilidadBarras = { barrasVisiblesAhora = it },
                     )
@@ -975,6 +1009,8 @@ fun PantallaVisor(
     estadoListaBloques: LazyListState? = null,
     esCodigo: Boolean = false,
     numerosTxt: Boolean = false,
+    // K-ola5 (a): false = el código no se parte; las líneas largas se recorren en horizontal.
+    ajustarCodigo: Boolean = true,
     // Cambia con cada archivo: las barras vuelven a verse al abrir otro.
     claveArchivo: String? = null,
     alCambiarVisibilidadBarras: (Boolean) -> Unit = {},
@@ -1129,6 +1165,9 @@ fun PantallaVisor(
         }
     }
     BackHandler(enabled = mostrarBusqueda) { alternarBusqueda() }
+    // K-ola5 (P5): con el panel abierto pero las barras ocultas, Atrás primero muestra las barras (no cierra
+    // un panel que no se ve). Se declara después: el último BackHandler activo tiene prioridad.
+    BackHandler(enabled = mostrarBusqueda && !visibles) { barrasOcultas = false }
 
     // Si ya no hay dónde buscar, el panel se cierra; si la codificación no es compatible, se cancela.
     LaunchedEffect(busquedaAccesible, busquedaBloquesAccesible, charsetBusqueda) {
@@ -1157,7 +1196,10 @@ fun PantallaVisor(
     val conNumeros = textoActivo && estado.mostrandoLineas && mostrarNumerosDeLinea(esCodigo, numerosTxt)
     val medidor = rememberTextMeasurer()
     val densidad = LocalDensity.current
-    val digitos = anchoNumeroLinea(estado.totalLineas ?: estado.lineasConocidas)
+    // K-ola5 (P6): el ancho no salta mientras se indexa: parte de un mínimo estable y solo crece.
+    var digitosPrevios by remember(claveArchivo) { mutableIntStateOf(0) }
+    val digitos = digitosNumeroLinea(estado.totalLineas, estado.lineasConocidas, estado.progreso, digitosPrevios)
+    SideEffect { digitosPrevios = digitos }
     val anchoNumero: Dp? = if (conNumeros) {
         remember(digitos, ajustes.tamanoFuente, densidad) {
             val px = medidor.measure(
@@ -1168,6 +1210,15 @@ fun PantallaVisor(
         }
     } else {
         null
+    }
+
+    // K-ola5 (a): código sin ajuste de línea (solo con números, es decir, en archivos de código).
+    val sinAjuste = conNumeros && esCodigo && !ajustarCodigo
+    val desplazamientoH = remember(claveArchivo) { ScrollState(0) }
+    var columnasMax by remember(claveArchivo) { mutableIntStateOf(0) }
+    val anchoCaracterPx = remember(ajustes.tamanoFuente, densidad) {
+        medidor.measure("0".repeat(10), TextStyle(fontFamily = FontFamily.Monospace, fontSize = ajustes.tamanoFuente.sp))
+            .size.width / 10f
     }
 
     val animEntrada = expandVertically(tween(MS_ANIMACION_BARRAS)) + fadeIn(tween(MS_ANIMACION_BARRAS))
@@ -1234,15 +1285,28 @@ fun PantallaVisor(
         }
 
         val alternarBarras by rememberUpdatedState { barrasOcultas = !barrasOcultas }
+        val desplazandose by rememberUpdatedState {
+            estadoLista.isScrollInProgress || estadoListaBloques?.isScrollInProgress == true ||
+                desplazamientoTexto.isScrollInProgress || desplazamientoH.isScrollInProgress
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(esquema.background)
                 // Un toque (sin arrastre) fuera de botones y enlaces muestra u oculta las barras. Los
-                // hijos que lo consumen (botones, desplazamiento) lo cancelan.
+                // hijos que lo consumen (botones, desplazamiento) lo cancelan. K-ola5 (P2): un toque que
+                // frena el desplazamiento por inercia no cuenta: se mira al bajar el dedo, en la pasada
+                // Initial (antes de que la lista detenga la inercia).
                 .pointerInput(lectorPantallaActivo) {
-                    if (!lectorPantallaActivo) detectTapGestures(onTap = { alternarBarras() })
+                    if (!lectorPantallaActivo) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val frenaInercia = desplazandose()
+                            val arriba = waitForUpOrCancellation()
+                            if (arriba != null && !frenaInercia) alternarBarras()
+                        }
+                    }
                 }
                 .testTag("area_lectura"),
         ) {
@@ -1293,22 +1357,64 @@ fun PantallaVisor(
                 estado.mostrandoLineas -> {
                     val cantidad = estado.lineasConocidas.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                     // Zona de lectura: sobre el fondo, padding horizontal de 16 dp y sin rayas alternas.
-                    LazyColumn(
-                        state = estadoLista,
-                        modifier = Modifier.fillMaxSize().then(fondoLectura).testTag("lista_lineas"),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                    ) {
-                        items(count = cantidad) { indice ->
-                            FilaLinea(
-                                idSesion = estado.sesionId,
-                                numero = indice + 1L,
-                                obtenerLinea = obtenerLinea,
-                                lineaEnCache = lineaEnCache,
-                                ajustes = ajustes,
-                                colorTexto = colorTexto,
-                                familia = familiaLectura,
-                                anchoNumero = anchoNumero,
+                    if (sinAjuste && anchoNumero != null) {
+                        // K-ola5 (a): el código no se parte. Un solo desplazamiento horizontal envuelve la
+                        // lista; su ancho sale de la línea más larga vista hasta ahora (solo crece, con
+                        // tope). Los números se corren con el desplazamiento para quedar fijos a la izquierda.
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize().then(fondoLectura)) {
+                            val anchoVista = constraints.maxWidth
+                            val anchoContenidoPx = anchoSinAjustePx(
+                                columnas = columnasMax,
+                                anchoCaracterPx = anchoCaracterPx,
+                                fijoPx = with(densidad) { (anchoNumero + 44.dp).roundToPx() },
+                                anchoVistaPx = anchoVista,
                             )
+                            LazyColumn(
+                                state = estadoLista,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .horizontalScroll(desplazamientoH)
+                                    .requiredWidth(with(densidad) { anchoContenidoPx.toDp() })
+                                    .testTag("lista_lineas"),
+                            ) {
+                                items(count = cantidad) { indice ->
+                                    FilaLinea(
+                                        idSesion = estado.sesionId,
+                                        numero = indice + 1L,
+                                        obtenerLinea = obtenerLinea,
+                                        lineaEnCache = lineaEnCache,
+                                        ajustes = ajustes,
+                                        colorTexto = colorTexto,
+                                        familia = familiaLectura,
+                                        anchoNumero = anchoNumero,
+                                        desplazamientoH = desplazamientoH,
+                                        fondoNumero = colores?.let { Color(it.fondo) } ?: esquema.background,
+                                        alMedir = { columnas ->
+                                            val c = columnas.coerceAtMost(COLUMNAS_MAXIMAS_SIN_AJUSTE)
+                                            if (c > columnasMax) columnasMax = c
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = estadoLista,
+                            modifier = Modifier.fillMaxSize().then(fondoLectura).testTag("lista_lineas"),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) {
+                            items(count = cantidad) { indice ->
+                                FilaLinea(
+                                    idSesion = estado.sesionId,
+                                    numero = indice + 1L,
+                                    obtenerLinea = obtenerLinea,
+                                    lineaEnCache = lineaEnCache,
+                                    ajustes = ajustes,
+                                    colorTexto = colorTexto,
+                                    familia = familiaLectura,
+                                    anchoNumero = anchoNumero,
+                                )
+                            }
                         }
                     }
                 }
@@ -1320,7 +1426,8 @@ fun PantallaVisor(
         AnimatedVisibility(visible = visibles, enter = animEntrada, exit = animSalida) {
             Column(modifier = Modifier.fillMaxWidth().background(esquema.surface)) {
                 Separador()
-                if (textoActivo && estado.mostrandoLineas) LineaEstado(estado = estado)
+                // K-ola5 (b): la franja de estado solo se ve mientras se indexa; el total va en Información.
+                if (textoActivo && estado.mostrandoLineas && !estado.indexadoCompleto) LineaEstado(estado = estado)
                 barraInferior?.invoke()
             }
         }
@@ -1481,12 +1588,13 @@ private fun datosInformacionTexto(
             "Nombre" to (info?.let { it.nombre ?: nombre ?: "desconocido" } ?: CALCULANDO),
             "Tamaño" to (info?.let { textoTamano(it.tamano) } ?: CALCULANDO),
             "Tipo" to tipo,
+            // K-ola5 (b): el total de líneas ya no está en la barra inferior; va entre los datos básicos.
+            "Líneas" to textoLineas(estado),
         ),
         tecnicos = listOf(
             "Tipo MIME (proveedor)" to (info?.let { it.mime ?: "no informado" } ?: CALCULANDO),
             "Tipo detectado" to (info?.let { textoDeteccion(it.analisis) } ?: CALCULANDO),
             "Saltos en la muestra analizada" to (info?.let { textoSaltos(it.analisis) } ?: CALCULANDO),
-            "Líneas" to textoLineas(estado),
         ),
     )
 }
@@ -1603,6 +1711,10 @@ private fun FilaLinea(
     colorTexto: Color,
     familia: FontFamily,
     anchoNumero: Dp? = null,
+    // K-ola5 (a): con [desplazamientoH], la línea no se parte y el número queda fijo a la izquierda.
+    desplazamientoH: ScrollState? = null,
+    fondoNumero: Color = Color.Unspecified,
+    alMedir: (Int) -> Unit = {},
 ) {
     // K-18: las claves son solo (idSesion, numero); los ajustes NO van aquí para que cambiar la
     // presentación no vuelva a pedir la línea al archivo.
@@ -1615,6 +1727,41 @@ private fun FilaLinea(
     val texto = remember(actual, ajustes.lecturaBionica) { textoDeFila(actual, ajustes.lecturaBionica) }
     val tamano = ajustes.tamanoFuente.sp
     val alto = (ajustes.tamanoFuente * ajustes.interlineado).sp
+    if (anchoNumero != null && desplazamientoH != null) {
+        LaunchedEffect(texto.length) { alMedir(texto.length) }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .zIndex(1f)
+                    .offset { IntOffset(desplazamientoH.value, 0) }
+                    .background(fondoNumero)
+                    .padding(start = 16.dp, end = 12.dp),
+            ) {
+                Text(
+                    text = numero.toString(),
+                    modifier = Modifier
+                        .width(anchoNumero)
+                        .clearAndSetSemantics { testTag = "numero_linea" },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = tamano,
+                    lineHeight = alto,
+                    fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = texto,
+                modifier = Modifier.testTag("texto_sin_ajuste"),
+                color = colorTexto,
+                fontSize = tamano,
+                lineHeight = alto,
+                fontFamily = familia,
+                softWrap = false,
+            )
+        }
+        return
+    }
     if (anchoNumero == null) {
         Text(
             text = texto,

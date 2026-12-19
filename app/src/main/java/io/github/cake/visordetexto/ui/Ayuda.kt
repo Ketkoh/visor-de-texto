@@ -10,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,4 +96,22 @@ fun TextoConAyuda(
         BotonAyuda(etiqueta = etiqueta, alPulsar = { abierto = true })
     }
     if (abierto) DialogoAyuda(TextosAyuda.de(tema)) { abierto = false }
+}
+
+/** Texto de la acción del Snackbar que muestra el aviso completo de un guardado. */
+const val ACCION_VER = "Ver"
+
+/**
+ * Muestra [texto] en el Snackbar. Si hay [detalle] (un guardado con avisos en modo básico), agrega la
+ * acción "Ver" y una duración larga para que dé tiempo a pulsarla.
+ *
+ * @return el [detalle] si el usuario pulsó "Ver"; `null` en otro caso.
+ */
+suspend fun mostrarMensaje(snackbar: SnackbarHostState, texto: String, detalle: String?): String? {
+    if (detalle == null) {
+        snackbar.showSnackbar(texto)
+        return null
+    }
+    val r = snackbar.showSnackbar(texto, actionLabel = ACCION_VER, duration = SnackbarDuration.Long)
+    return if (r == SnackbarResult.ActionPerformed) detalle else null
 }

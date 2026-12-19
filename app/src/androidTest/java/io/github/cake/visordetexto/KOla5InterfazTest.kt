@@ -1,6 +1,19 @@
 package io.github.cake.visordetexto
 
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
+import io.github.cake.visordetexto.ui.BarraSuperiorLectura
+import io.github.cake.visordetexto.ui.BotonAnalisis
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -105,16 +118,27 @@ class KOla5InterfazTest {
     private var lector by mutableStateOf(false)
     private var codigo by mutableStateOf(false)
     private var numerosTxt by mutableStateOf(false)
+    private var lineas by mutableStateOf(3L)
+    private var completo by mutableStateOf(true)
+    private var ajustar by mutableStateOf(true)
+    private var largas by mutableStateOf(false)
+
+    private fun textoDe(n: Long) = if (largas) "Línea $n " + "x".repeat(300) else "Línea $n"
 
     private fun mostrarLectura() {
         regla.setContent {
             VisorDeTextoTheme {
                 PantallaVisor(
-                    estado = EstadoVisor(sesionId = 1, lineasConocidas = 3, indexadoCompleto = true, totalLineas = 3),
+                    estado = EstadoVisor(
+                        sesionId = 1,
+                        lineasConocidas = lineas,
+                        indexadoCompleto = completo,
+                        totalLineas = if (completo) lineas else null,
+                    ),
                     onAbrir = {},
                     resolverSalto = { ResultadoSalto.Mensaje("") },
-                    obtenerLinea = { _, n -> Linea(n, "Línea $n", false) },
-                    lineaEnCache = { _, n -> Linea(n, "Línea $n", false) },
+                    obtenerLinea = { _, n -> Linea(n, textoDe(n), false) },
+                    lineaEnCache = { _, n -> Linea(n, textoDe(n), false) },
                     prepararSalto = { _, _ -> },
                     nombreArchivo = "programa.kt",
                     barraInferior = {
@@ -126,6 +150,7 @@ class KOla5InterfazTest {
                     lectorPantallaActivo = lector,
                     esCodigo = codigo,
                     numerosTxt = numerosTxt,
+                    ajustarCodigo = ajustar,
                     claveArchivo = "content://kola5/programa.kt",
                 )
             }
@@ -313,5 +338,176 @@ class KOla5InterfazTest {
         regla.onNodeWithTag("boton_leer").assert(hasContentDescription("Leer en voz alta, no disponible")).performClick()
         assertEquals("La lectura en voz alta no está disponible para PDF.", motivo)
         assertEquals(0, leidas)
+    }
+
+    // ---- Ronda 2 ----
+
+    @Test
+    fun KOla5_android_ronda2_barrasConLetraAl200PorCiento() {
+        // P1: con la letra del sistema al 200 %, los cuatro botones caben, se ven y responden.
+        val pulsados = mutableListOf<String>()
+        val leer = estadoHerramientas(RutaVista.TEXTO, FormatoDocumento.TXT, false, 10L)
+            .first { it.herramienta == Herramienta.LEER_EN_VOZ_ALTA }
+        val anchoDp = 360
+        regla.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 2f)) {
+                VisorDeTextoTheme {
+                    Column(modifier = Modifier.width(anchoDp.dp)) {
+                        BarraSuperiorLectura(
+                            nombre = "un_nombre_de_archivo_bastante_largo_para_la_barra.txt",
+                            alVolver = { pulsados += "volver" },
+                            buscarVisible = true,
+                            buscarHabilitado = true,
+                            alBuscar = { pulsados += "buscar" },
+                        )
+                        BarraInferiorLectura(
+                            leer = leer,
+                            alLeer = { pulsados += "leer" },
+                            alLeerNoDisponible = {},
+                            alAjustes = { pulsados += "ajustes" },
+                            botonAnalisis = { m -> BotonAnalisis(EstadoAnalisis.Listo(resultado), m) { pulsados += "analisis" } },
+                            alHerramientas = { pulsados += "herramientas" },
+                        )
+                    }
+                }
+            }
+        }
+        val limite = with(regla.density) { anchoDp.dp.toPx() } + 1f
+        for (tag in listOf("boton_leer", "boton_ajustes", "boton_analisis", "boton_herramientas")) {
+            val nodo = regla.onNodeWithTag(tag)
+            nodo.assertIsDisplayed()
+            val borde = nodo.fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag se sale: ${borde.right} > $limite", borde.right <= limite)
+            nodo.performClick()
+        }
+        regla.onNodeWithTag("insignia_analisis", useUnmergedTree = true).assertExists()
+        // Descripciones completas aunque la etiqueta sea corta.
+        regla.onNodeWithTag("boton_ajustes").assert(hasContentDescription("Ajustes de lectura"))
+        regla.onNodeWithTag("boton_analisis").assert(hasContentDescription("Análisis de riesgo, 1 para revisar"))
+        // Barra superior: el nombre largo se recorta y la lupa sigue dentro de la pantalla.
+        val lupa = regla.onNodeWithContentDescription("Buscar en el archivo")
+        lupa.assertIsDisplayed()
+        assertTrue(lupa.fetchSemanticsNode().boundsInRoot.right <= limite)
+        lupa.performClick()
+        regla.onNodeWithContentDescription("Volver al inicio").performClick()
+        assertEquals(listOf("leer", "ajustes", "analisis", "herramientas", "buscar", "volver"), pulsados)
+    }
+
+    @Test
+    fun KOla5_android_ronda2_toqueQueFrenaLaInerciaNoAlternaBarras() {
+        // P2: un toque que detiene el desplazamiento por inercia no oculta las barras.
+        lineas = 3000
+        mostrarLectura()
+        regla.mainClock.autoAdvance = false
+        regla.onNodeWithTag("lista_lineas").performTouchInput { swipeUp(durationMillis = 80) }
+        regla.mainClock.advanceTimeByFrame()
+        regla.onNodeWithTag("lista_lineas").performTouchInput { click(center) }
+        regla.mainClock.autoAdvance = true
+        regla.waitForIdle()
+        regla.onNodeWithTag("barra_superior_lectura").assertIsDisplayed()
+        regla.onNodeWithTag("barra_inferior_lectura").assertIsDisplayed()
+        // Con la lista quieta, el mismo toque sí oculta las barras.
+        regla.onNodeWithTag("area_lectura").performClick()
+        regla.waitForIdle()
+        regla.onAllNodesWithTag("barra_superior_lectura").assertCountEquals(0)
+    }
+
+    @Test
+    fun KOla5_android_ronda2_ayudaDeRecientesSiempreVisible() {
+        // P3: el "(i)" está junto al título también con la lista llena.
+        regla.setContent {
+            VisorDeTextoTheme { PantallaInicio(listOf(reciente("a.txt", "TXT")), {}, {}, {}) }
+        }
+        regla.onNodeWithContentDescription("Información sobre Archivos recientes").assertIsDisplayed().performClick()
+        regla.onNodeWithText(TextosAyuda.RECIENTES.corto).assertIsDisplayed()
+        regla.onAllNodesWithText(TEXTO_RECIENTES_VACIO).assertCountEquals(0)
+    }
+
+    @Test
+    fun KOla5_android_ronda2_atrasConBusquedaYBarrasOcultasMuestraLasBarras() {
+        // P5: Atrás no cierra un panel invisible; primero vuelve a mostrar las barras.
+        mostrarLectura()
+        regla.onNodeWithContentDescription("Buscar en el archivo").performClick()
+        regla.onNodeWithTag("campo_ir_a_linea").assertExists()
+        regla.onNodeWithTag("area_lectura").performClick()
+        regla.waitForIdle()
+        regla.onAllNodesWithTag("barra_superior_lectura").assertCountEquals(0)
+        Espresso.pressBack()
+        regla.waitForIdle()
+        regla.onNodeWithTag("barra_superior_lectura").assertIsDisplayed()
+        regla.onNodeWithTag("campo_ir_a_linea").assertIsDisplayed()
+        // El segundo Atrás ya cierra el panel, que ahora sí se ve.
+        Espresso.pressBack()
+        regla.waitForIdle()
+        regla.onAllNodesWithTag("campo_ir_a_linea").assertCountEquals(0)
+    }
+
+    @Test
+    fun KOla5_android_ronda2_franjaDeLineasSoloMientrasSeIndexa() {
+        // b: "Total: N líneas" ya no ocupa la barra; mientras se indexa se ve el progreso.
+        completo = false
+        lineas = 40
+        mostrarLectura()
+        regla.onNodeWithText("Indexando… 40 líneas encontradas").assertIsDisplayed()
+        regla.runOnIdle { completo = true }
+        regla.waitForIdle()
+        regla.onAllNodesWithText("Indexando", substring = true).assertCountEquals(0)
+        regla.onAllNodesWithText("Total:", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun KOla5_android_ronda2_anchoDeNumerosEstableMientrasSeIndexa() {
+        // P6: el ancho de la columna de números no cambia mientras crecen las líneas conocidas.
+        codigo = true
+        completo = false
+        lineas = 9
+        mostrarLectura()
+        val ancho1 = regla.onAllNodesWithTag("numero_linea", useUnmergedTree = true)[0].fetchSemanticsNode().size.width
+        regla.runOnIdle { lineas = 120 }
+        regla.waitForIdle()
+        val ancho2 = regla.onAllNodesWithTag("numero_linea", useUnmergedTree = true)[0].fetchSemanticsNode().size.width
+        assertEquals(ancho1, ancho2)
+    }
+
+    @Test
+    fun KOla5_android_ronda2_codigoSinAjusteSeDesplazaConNumerosFijos() {
+        // a: con "Ajustar líneas largas en código" apagado, la línea larga ocupa una sola línea, se
+        // recorre en horizontal y el número de línea no se mueve.
+        codigo = true
+        largas = true
+        ajustar = false
+        lineas = 30
+        mostrarLectura()
+        val numero = regla.onAllNodesWithTag("numero_linea", useUnmergedTree = true)[0]
+        val texto = regla.onAllNodesWithTag("texto_sin_ajuste", useUnmergedTree = true)[0]
+        val altoNumero = numero.fetchSemanticsNode().size.height
+        assertEquals(altoNumero, texto.fetchSemanticsNode().size.height)
+        val izquierdaNumero = numero.fetchSemanticsNode().boundsInRoot.left
+        val izquierdaTexto = texto.fetchSemanticsNode().boundsInRoot.left
+        regla.onNodeWithTag("lista_lineas").performTouchInput { swipeLeft() }
+        regla.waitForIdle()
+        assertEquals(izquierdaNumero, numero.fetchSemanticsNode().boundsInRoot.left, 1f)
+        assertTrue(texto.fetchSemanticsNode().boundsInRoot.left < izquierdaTexto - 50f)
+        // Con el interruptor encendido vuelve el ajuste de línea de siempre.
+        regla.runOnIdle { ajustar = true }
+        regla.waitForIdle()
+        regla.onAllNodesWithTag("texto_sin_ajuste", useUnmergedTree = true).assertCountEquals(0)
+        regla.onAllNodesWithTag("numero_linea", useUnmergedTree = true)[0].assertExists()
+    }
+
+    @Test
+    fun KOla5_android_ronda2_interruptorAjustarCodigoEnElPanel() {
+        var ajustarCodigo by mutableStateOf(false)
+        regla.setContent {
+            VisorDeTextoTheme {
+                PanelAjustesLectura(
+                    ajustes = AjustesLectura(), onCambio = {}, onCerrar = {},
+                    ajustarCodigo = ajustarCodigo, onAjustarCodigo = { ajustarCodigo = it },
+                )
+            }
+        }
+        regla.onNodeWithTag("interruptor_ajustar_codigo").performScrollTo().assertIsOff().performClick()
+        assertTrue(ajustarCodigo)
     }
 }

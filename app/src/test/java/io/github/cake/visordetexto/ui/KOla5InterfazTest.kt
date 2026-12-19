@@ -142,8 +142,69 @@ class KOla5InterfazTest {
 
     @Test
     fun KOla5_informacion_mensajeDeGuardadoSegunNivel() {
-        assertEquals("Guardado como x.md", TextosAyuda.mensajeGuardado("x.md", "Con avisos.", false))
-        assertEquals("Guardado como x.md. Con avisos.", TextosAyuda.mensajeGuardado("x.md", "Con avisos.", true))
+        assertEquals(
+            MensajeGuardado("Guardado como x.md. Con avisos.", null),
+            TextosAyuda.mensajeGuardado("x.md", "Con avisos.", true),
+        )
+        assertEquals(MensajeGuardado("Guardado como x.md", null), TextosAyuda.mensajeGuardado("x.md", null, false))
+    }
+
+    @Test
+    fun KOla5_ronda2_basicoNoOcultaAvisosImportantes() {
+        // P4: en modo básico el aviso no se pierde: "(con avisos)" y el texto completo para "Ver".
+        val m = TextosAyuda.mensajeGuardado("copia.txt", "Se guardó en UTF-8 (el original era Windows-1252).", false)
+        assertEquals("Guardado como copia.txt (con avisos)", m.texto)
+        assertEquals("Guardado como copia.txt. Se guardó en UTF-8 (el original era Windows-1252).", m.detalle)
+        // Un simple recuento no es un aviso: en básico basta el nombre, sin "Ver".
+        val r = TextosAyuda.mensajeGuardado("a.txt", "Se repararon 3 fragmentos.", false, importante = false)
+        assertEquals(MensajeGuardado("Guardado como a.txt", null), r)
+        // En detallado el aviso va en el propio mensaje y no hace falta "Ver".
+        assertNull(TextosAyuda.mensajeGuardado("a.txt", "Aviso.", true).detalle)
+    }
+
+    @Test
+    fun KOla5_ronda2_anchoDeNumerosNoSaltaAlIndexar() {
+        // P6: sin progreso útil se reservan 4 dígitos.
+        assertEquals(4, digitosNumeroLinea(null, 12, 0f, 0))
+        // Con progreso se estima el total: 900 líneas al 10 % ≈ 9000 → 4 dígitos.
+        assertEquals(4, digitosNumeroLinea(null, 900, 0.1f, 4))
+        // 50 000 líneas al 50 % ≈ 100 000 → 6 dígitos; solo crece.
+        assertEquals(6, digitosNumeroLinea(null, 50_000, 0.5f, 4))
+        assertEquals(6, digitosNumeroLinea(127, 127, 1f, 6))
+        // Archivo chico ya indexado desde el principio: el ancho justo.
+        assertEquals(3, digitosNumeroLinea(127, 127, 1f, 0))
+        // La secuencia real de un indexado nunca baja.
+        var previo = 0
+        for ((conocidas, progreso) in listOf(10L to 0f, 500L to 0.02f, 9_000L to 0.3f, 30_000L to 1f)) {
+            val d = digitosNumeroLinea(if (progreso >= 1f) conocidas else null, conocidas, progreso, previo)
+            assertTrue(d >= previo)
+            previo = d
+        }
+        assertEquals(5, previo)
+    }
+
+    @Test
+    fun KOla5_ronda2_anchoDelCodigoSinAjuste() {
+        // a: nunca menos que la vista.
+        assertEquals(1080, anchoSinAjustePx(columnas = 10, anchoCaracterPx = 20f, fijoPx = 200, anchoVistaPx = 1080))
+        // 100 columnas (+1 de holgura) × 20 px + 200 fijos = 2220.
+        assertEquals(2220, anchoSinAjustePx(columnas = 100, anchoCaracterPx = 20f, fijoPx = 200, anchoVistaPx = 1080))
+        // Las columnas se limitan a 4096 y el ancho a 60 000 px.
+        assertEquals(
+            anchoSinAjustePx(COLUMNAS_MAXIMAS_SIN_AJUSTE, 10f, 0, 0),
+            anchoSinAjustePx(1_000_000, 10f, 0, 0),
+        )
+        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX, anchoSinAjustePx(4096, 60f, 300, 1080))
+        assertEquals(ANCHO_MAXIMO_SIN_AJUSTE_PX, anchoSinAjustePx(0, 10f, 0, 100_000))
+    }
+
+    @Test
+    fun KOla5_ronda2_leerEnVozAltaConTextoSinFormato() {
+        // e: un .py (formato null) en el visor de texto se puede leer en voz alta.
+        val leer = estadoHerramientas(RutaVista.TEXTO, null, false, 100L).first { it.herramienta == Herramienta.LEER_EN_VOZ_ALTA }
+        assertTrue(leer.disponible)
+        // El menú clásico queda coherente con la hoja.
+        assertTrue(EntradaHerramienta.LEER_EN_VOZ_ALTA in entradasHerramientas(RutaVista.TEXTO, null, false))
     }
 
     // ---- Números de línea (I5) ----

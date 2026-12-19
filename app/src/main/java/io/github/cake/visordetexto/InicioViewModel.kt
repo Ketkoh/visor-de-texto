@@ -2,6 +2,7 @@ package io.github.cake.visordetexto
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.cake.visordetexto.android.RepositorioRecientes
@@ -12,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.FileNotFoundException
 
 /** De dónde llegó el archivo que se está abriendo (K-ola5). Solo el selector y los recientes se registran. */
 enum class OrigenApertura { SELECTOR, RECIENTE, EXTERNO }
@@ -128,13 +128,14 @@ class InicioViewModel(application: Application) : AndroidViewModel(application) 
             true // si el sistema no informa, se intenta abrir igual
         }
         if (!conPermiso) return Acceso.SIN_PERMISO
+        // K-ola5 (P7): no se abre el archivo; basta con preguntar su nombre al proveedor. Si no
+        // responde (o no trae filas), el archivo ya no está donde estaba.
         return try {
-            resolver.openAssetFileDescriptor(uri, "r")?.close()
-            Acceso.OK
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) Acceso.OK else Acceso.NO_ENCONTRADO
+            } ?: Acceso.NO_ENCONTRADO
         } catch (e: SecurityException) {
             Acceso.SIN_PERMISO
-        } catch (e: FileNotFoundException) {
-            Acceso.NO_ENCONTRADO
         } catch (e: Exception) {
             Acceso.NO_ENCONTRADO
         }

@@ -62,9 +62,10 @@ class K23bMenuHerramientasTest {
     }
 
     @Test
-    fun K23b_menu_otrosTextosEnElVisorDeTextoNoOfreceNada() {
+    fun K23b_menu_otrosTextosEnElVisorDeTextoSoloOfrecenLoQueAplica() {
         assertTrue(entradas(RutaVista.TEXTO, FormatoDocumento.CSV).isEmpty())
-        assertTrue(entradas(RutaVista.TEXTO, null).isEmpty())
+        // K-ola5 (e): texto sin formato reconocido en el visor de texto: solo se ofrece leer en voz alta.
+        assertEquals(listOf(leer), entradas(RutaVista.TEXTO, null))
         assertTrue(entradas(RutaVista.OTRA, FormatoDocumento.TXT).isEmpty())
         assertTrue(entradas(RutaVista.OTRA, null).isEmpty())
     }

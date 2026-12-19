@@ -1,13 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   K-ola5: Android 11 o anterior (Auto Backup). Las preferencias de la app (archivos recientes con sus
+   permisos, interfaz, ajustes de lectura y tema) no se respaldan.
+   Ver https://developer.android.com/guide/topics/data/autobackup
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="sharedpref" path="recientes.xml" />
+    <exclude domain="sharedpref" path="interfaz.xml" />
+    <exclude domain="sharedpref" path="ajustes_lectura.xml" />
+    <exclude domain="sharedpref" path="preferencia_tema.xml" />
 </full-backup-content>

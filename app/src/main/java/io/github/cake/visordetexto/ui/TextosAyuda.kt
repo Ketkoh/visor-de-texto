@@ -186,13 +186,35 @@ object TextosAyuda {
     fun de(tema: TemaAyuda): Ayuda = todos.getValue(tema)
 
     /**
-     * Mensaje tras guardar. En modo básico: "Guardado como <nombre>". En modo [detallado] agrega el
-     * [aviso], si hay y no está vacío, separado por un punto.
+     * Mensaje tras guardar.
+     *  - Sin [aviso] (o vacío): "Guardado como <nombre>".
+     *  - Modo [detallado]: "Guardado como <nombre>. <aviso>".
+     *  - Modo básico con un aviso [importante] (el usuario debe saberlo: contenido simplificado,
+     *    otra codificación, saltos unificados, caracteres ilegibles): "Guardado como <nombre> (con
+     *    avisos)", y [MensajeGuardado.detalle] trae el texto completo para la acción "Ver".
+     *  - Modo básico con un aviso no importante (un simple recuento): "Guardado como <nombre>".
      */
-    fun mensajeGuardado(nombre: String, aviso: String?, detallado: Boolean): String {
+    fun mensajeGuardado(
+        nombre: String,
+        aviso: String?,
+        detallado: Boolean,
+        importante: Boolean = true,
+    ): MensajeGuardado {
         val base = "Guardado como $nombre"
         val extra = aviso?.trim().orEmpty()
-        if (!detallado || extra.isEmpty()) return base
-        return "$base. $extra"
+        return when {
+            extra.isEmpty() -> MensajeGuardado(base, null)
+            detallado -> MensajeGuardado("$base. $extra", null)
+            !importante -> MensajeGuardado(base, null)
+            else -> MensajeGuardado("$base (con avisos)", "$base. $extra")
+        }
     }
 }
+
+/**
+ * Mensaje de guardado listo para un Snackbar.
+ *
+ * @property texto lo que se muestra.
+ * @property detalle texto completo para la acción "Ver"; `null` si [texto] ya lo dice todo.
+ */
+data class MensajeGuardado(val texto: String, val detalle: String?)

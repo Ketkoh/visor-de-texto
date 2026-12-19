@@ -82,6 +82,8 @@ fun PanelAjustesLectura(
     // K-ola5: preferencias de la interfaz (PreferenciasInterfaz); con null no se muestran.
     numerosLineaTxt: Boolean? = null,
     onNumerosLineaTxt: (Boolean) -> Unit = {},
+    ajustarCodigo: Boolean? = null,
+    onAjustarCodigo: (Boolean) -> Unit = {},
     informacionDetallada: Boolean? = null,
     onInformacionDetallada: (Boolean) -> Unit = {},
 ) {
@@ -136,7 +138,7 @@ fun PanelAjustesLectura(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 ControlTema(tema = tema, onTema = onTema)
-                if (numerosLineaTxt != null || informacionDetallada != null) {
+                if (numerosLineaTxt != null || ajustarCodigo != null || informacionDetallada != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -151,6 +153,14 @@ fun PanelAjustesLectura(
                         activo = numerosLineaTxt,
                         onCambio = onNumerosLineaTxt,
                         modifier = Modifier.testTag("interruptor_numeros_txt"),
+                    )
+                }
+                if (ajustarCodigo != null) {
+                    ControlInterruptor(
+                        etiqueta = "Ajustar líneas largas en código",
+                        activo = ajustarCodigo,
+                        onCambio = onAjustarCodigo,
+                        modifier = Modifier.testTag("interruptor_ajustar_codigo"),
                     )
                 }
                 if (informacionDetallada != null) {

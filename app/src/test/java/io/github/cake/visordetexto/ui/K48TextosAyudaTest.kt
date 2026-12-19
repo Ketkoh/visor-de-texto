@@ -84,9 +84,9 @@ class K48TextosAyudaTest {
 
     @Test
     fun K48_ayuda_mensajeGuardadoBasicoYDetallado() {
-        assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", "Aviso.", false))
-        assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", null, true))
-        assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", "  ", true))
-        assertEquals("Guardado como a.txt. Aviso.", TextosAyuda.mensajeGuardado("a.txt", "Aviso.", true))
+        assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", "Aviso.", false, importante = false).texto)
+        assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", null, true).texto)
+        assertEquals("Guardado como a.txt", TextosAyuda.mensajeGuardado("a.txt", "  ", true).texto)
+        assertEquals("Guardado como a.txt. Aviso.", TextosAyuda.mensajeGuardado("a.txt", "Aviso.", true).texto)
     }
 }
