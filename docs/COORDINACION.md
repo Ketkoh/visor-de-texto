@@ -84,7 +84,29 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
   - Narrador en TXT y DOCX (voz en inglés del emulador leyendo español). **RF-01 con evidencia.**
 - Lista de cambios de Camilo para el final: el texto "En este formato los metadatos solo se pueden ver" se entiende mal; propuesta: "En RTF no se puede guardar una copia sin metadatos; solo se pueden ver."
 
-### Ola 4: ramas listas en cadena (verificadas por el coordinador; falta el PR de Camilo)
+### Plan final hasta la entrega del 21-12 (APROBADO por Camilo el 18-12)
+| Ola | Fecha | Contenido |
+|---|---|---|
+| 5 | 19-12 | Interfaz: inicio con recientes, barras que se ocultan con un toque, herramientas opacas con motivo, "(i)", "Información detallada", temas Café/Claro/Oscuro/Negro/Sistema, fuentes (Atkinson Hyperlegible, OFL), código con números de línea, frase de RTF |
+| 6 | 19–20-12, si la ola 5 queda limpia | ZIP navegable (extracción a cacheDir con tope por archivo, un nivel, guardar un archivo por SAF) y HTML en WebView aislado (sin JS, sin acceso a archivos, sin cargas) |
+| Fija | 20-12 | K-09 licencias (incluye OFL de Atkinson), K-32 informe técnico |
+| Recortado | — | Imágenes y estilos de DOCX, colores de sintaxis, "Extraer todo" |
+
+### Ola 5: ramas listas en cadena (verificadas por el coordinador; falta el PR de Camilo)
+| Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
+|---|---|---|---|
+| K-47 temas y fuentes | k-47-temas-fuentes @ fbaf560 (sobre main 96fc226) | 15 − 4 de ModoTema eliminadas (+2 instrumentadas) | Sonnet: APROBADO con observaciones (fuente en el editor, muestra leída letra a letra, strings sin uso) → resueltas en la interfaz |
+| K-48 ayuda, disponibilidad, recientes | k-48-ayuda-recientes @ 028a294 (sobre K-47) | 37 (+4 instrumentadas) | CAMBIOS REQUERIDOS (textos inexactos frente al código, borrado de recientes por permisos transitorios) → ronda 2; el coordinador precisó textos de metadatos y reparar (6d4647a) |
+| K-ola5 interfaz | k-ola5-interfaz @ 5503681 + este documento (sobre K-48) | 34 (+25 instrumentadas KOla5) | Opus, 3 rondas. R1: CAMBIOS (con letra al 200 % "Herramientas" salía de pantalla; tocar para frenar alternaba barras; avisos ocultos en modo básico) → R2: CAMBIOS (frenar seguía fallando; el código sin ajuste no mostraba el final de líneas largas) → R3: **APROBADO con observaciones**, ambos defectos reproducidos y corregidos en el emulador |
+
+- Cuenta (corrida limpia del coordinador en copia aparte, 5503681): **876 / 11 saltadas / 0 fallos**; compila app y pruebas instrumentadas. Instrumentadas completas en el emulador (agente): 80, 0 fallos, 1 saltada por `assumeTrue` (permisos persistidos de pruebas manuales; sola sobre instalación limpia pasa 4/4).
+- Sin cambios en el manifiesto ni en Gradle respecto de main (sin permisos ni dependencias nuevas). Fuente Atkinson Hyperlegible con licencia OFL en docs/licencias.
+- Orden de fusión: k-47-temas-fuentes → k-48-ayuda-recientes → k-ola5-interfaz.
+- Decisiones del coordinador: la leyenda pasa de "privado" a "sin Internet" (verificable); las copias de seguridad del sistema excluyen recientes e interfaz (nombres y última carpeta), pero el tema y los ajustes de lectura sí pasan a otro teléfono; el código se muestra sin ajuste de línea por defecto (interruptor "Ajustar líneas largas en código").
+- Límites y observaciones menores (para la ola 6 o el informe): frenar con un toque no cubre la vista PDF; la búsqueda en código sin ajuste lleva a la primera aparición de la línea; con Ñ/É puede elegir otra aparición (pliegue de mayúsculas distinto); una coincidencia más allá del tope de 60 000 px no se ve; los toques se ignoran 300 ms tras abrir un archivo; "Ir a línea" quedó dentro del panel Buscar.
+- Capturas en `app\build\ola5`.
+
+### Ola 4: fusionada en main (`96fc226`, PR #42 a #44). Prueba manual en el emulador OK (N0, Camilo); falta el teléfono (RF-18 ortografía real)
 Organización: K-24 y K-25 (núcleo) en paralelo; luego K-25 se rebasó sobre K-24 y la interfaz salió de K-25. Cada PR tiene una sola base de unión.
 
 | Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
