@@ -17,8 +17,9 @@ const val HTML_POLITICA_CSP: String =
  * Elementos del HTML que la vista de página no mostrará o no ejecutará.
  *
  * @property scripts etiquetas `<script>` (no se ejecutan).
- * @property recursosExternos imágenes y hojas de estilo con ruta http, https, relativa u otra
- *   distinta de `data:` (no se cargan).
+ * @property recursosExternos recursos con ruta distinta de `data:` que no se cargan: imágenes
+ *   (`src`, `srcset`), hojas de estilo, `iframe`, `embed`, `object data`, `video`, `audio`,
+ *   `source`, y los `url()` y `@import` de CSS. Es un conteo aproximado, no un análisis completo.
  * @property formularios etiquetas `<form>` (no se envían).
  */
 data class AvisosHtmlPagina(
@@ -37,37 +38,46 @@ sealed interface HtmlPreparado {
 }
 
 private val HTML_OPCIONES = setOf(RegexOption.IGNORE_CASE)
-private val HTML_RE_HEAD = Regex("<head(?=[\\s/>])[^>]*>", HTML_OPCIONES)
-private val HTML_RE_HTML = Regex("<html(?=[\\s/>])[^>]*>", HTML_OPCIONES)
-private val HTML_RE_DOCTYPE = Regex("^\\s*<!doctype[^>]*>", HTML_OPCIONES)
-private val HTML_RE_BASE = Regex("<base(?=[\\s/>])[^>]*>", HTML_OPCIONES)
-private val HTML_RE_META = Regex("<meta(?=[\\s/>])[^>]*>", HTML_OPCIONES)
-private val HTML_RE_REFRESH = Regex("http-equiv\\s*=\\s*[\"']?\\s*refresh", HTML_OPCIONES)
+
+/** Inicio del documento tras el cual se antepone la CSP: espacios, comentarios y un doctype opcional. */
+private val HTML_RE_INICIO = Regex("^(?:\\s|<!--[\\s\\S]*?-->)*(?:<!doctype[^>]*>)?", HTML_OPCIONES)
+private val HTML_RE_HTTP_EQUIV = Regex("(?<![\\w-])http-equiv(?=[\\s=/>])", HTML_OPCIONES)
 private val HTML_RE_SCRIPT = Regex("<script(?=[\\s/>])", HTML_OPCIONES)
 private val HTML_RE_FORM = Regex("<form(?=[\\s/>])", HTML_OPCIONES)
-private val HTML_RE_IMG = Regex("<img(?=[\\s/>])[^>]*>", HTML_OPCIONES)
-private val HTML_RE_LINK = Regex("<link(?=[\\s/>])[^>]*>", HTML_OPCIONES)
-private val HTML_RE_SRC = Regex("(?<![\\w-])src\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", HTML_OPCIONES)
-private val HTML_RE_HREF = Regex("(?<![\\w-])href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", HTML_OPCIONES)
 private val HTML_RE_ESTILO = Regex("(?<![\\w-])rel\\s*=\\s*[\"']?[^\"'>]*stylesheet", HTML_OPCIONES)
+private val HTML_RE_URL_CSS = Regex("url\\(\\s*([\"']?)\\s*([^)\"']*)", HTML_OPCIONES)
+private val HTML_RE_IMPORT = Regex("@import(?![\\w-])", HTML_OPCIONES)
 
 private val HTML_META_CSP = "<meta http-equiv=\"Content-Security-Policy\" content=\"$HTML_POLITICA_CSP\">"
+
+/** Pares (etiqueta, atributos que cargan recursos) que se cuentan como recursos externos. */
+private val HTML_ATRIBUTOS_RECURSO: List<Pair<String, List<String>>> = listOf(
+    "img" to listOf("src", "srcset"),
+    "iframe" to listOf("src"),
+    "embed" to listOf("src"),
+    "object" to listOf("data"),
+    "video" to listOf("src", "poster"),
+    "audio" to listOf("src"),
+    "source" to listOf("src", "srcset"),
+)
 
 /**
  * Prepara [bytes] de un archivo HTML para mostrarlo como página en un WebView aislado.
  *
  * Decodifica con el detector de codificación del proyecto (igual que `LectorHtml`; la etiqueta
  * `meta charset` se ignora porque el texto ya llega decodificado), quita las etiquetas `<base>` y
- * `<meta http-equiv="refresh">` e inserta al principio una política CSP. No sanea el resto del
- * HTML: la contención real la dan la configuración del WebView y la CSP (reducción de riesgo,
- * no una garantía).
+ * todo `<meta>` con `http-equiv`, y antepone una política CSP: siempre al inicio, tras los
+ * espacios, comentarios iniciales y un doctype opcional, sin buscar `<head>` (el analizador crea
+ * el `html` y el `head` implícitos y deja el `meta` primero). No sanea el resto del HTML: la
+ * contención real la dan la configuración del WebView y la CSP (reducción de riesgo, no una
+ * garantía).
  *
  * @param tope tamaño máximo en bytes; si se supera, devuelve [HtmlPreparado.NoDisponible].
  */
 fun prepararHtmlParaPagina(bytes: ByteArray, tope: Int = HTML_TOPE_VISTA_PAGINA): HtmlPreparado {
     if (bytes.size > tope) {
         return HtmlPreparado.NoDisponible(
-            "Por reducción de riesgo, la vista de página solo se ofrece para HTML de hasta 5 MiB.",
+            "Por reducción de riesgo, la vista de página solo se ofrece para HTML de hasta ${htmlTopeLegible(tope)}.",
         )
     }
     val texto = when (val r = leerTexto(ByteArrayInputStream(bytes), Limites())) {
@@ -80,43 +90,89 @@ fun prepararHtmlParaPagina(bytes: ByteArray, tope: Int = HTML_TOPE_VISTA_PAGINA)
         recursosExternos = htmlContarRecursosExternos(texto),
         formularios = HTML_RE_FORM.findAll(texto).count(),
     )
-    var html = HTML_RE_BASE.replace(texto, "")
-    html = HTML_RE_META.replace(html) { m ->
-        if (HTML_RE_REFRESH.containsMatchIn(m.value)) "" else m.value
-    }
-    return HtmlPreparado.Listo(htmlInsertarCsp(html), avisos)
+    val sinMeta = htmlQuitarEtiquetas(texto)
+    val corte = HTML_RE_INICIO.find(sinMeta)?.range?.last?.plus(1) ?: 0
+    return HtmlPreparado.Listo(sinMeta.substring(0, corte) + HTML_META_CSP + sinMeta.substring(corte), avisos)
 }
 
-private fun htmlInsertarCsp(html: String): String {
-    HTML_RE_HEAD.find(html)?.let { m ->
-        return html.substring(0, m.range.last + 1) + HTML_META_CSP + html.substring(m.range.last + 1)
+private fun htmlTopeLegible(tope: Int): String {
+    val mib = 1024 * 1024
+    return if (tope >= mib && tope % mib == 0) "${tope / mib} MiB" else "$tope bytes"
+}
+
+/**
+ * Recorre en una sola pasada las etiquetas `<nombre ...>` respetando comillas en los atributos.
+ * Si una etiqueta queda sin cerrar hasta el final del texto se detiene (el analizador tampoco la
+ * trata como etiqueta), lo que mantiene el costo lineal.
+ */
+private fun htmlEtiquetas(html: String, nombre: String): List<IntRange> {
+    val resultado = ArrayList<IntRange>()
+    val inicio = Regex("<$nombre(?=[\\s/>])", HTML_OPCIONES)
+    var desde = 0
+    for (m in inicio.findAll(html)) {
+        if (m.range.first < desde) continue
+        var i = m.range.last + 1
+        var fin = -1
+        while (i < html.length) {
+            val c = html[i]
+            if (c == '"' || c == '\'') {
+                val cierre = html.indexOf(c, i + 1)
+                if (cierre < 0) return resultado
+                i = cierre + 1
+            } else if (c == '>') {
+                fin = i
+                break
+            } else {
+                i++
+            }
+        }
+        if (fin < 0) return resultado
+        resultado.add(m.range.first..fin)
+        desde = fin + 1
     }
-    HTML_RE_HTML.find(html)?.let { m ->
-        return html.substring(0, m.range.last + 1) + "<head>$HTML_META_CSP</head>" +
-            html.substring(m.range.last + 1)
+    return resultado
+}
+
+/** Quita todo `<base>` y todo `<meta>` con atributo `http-equiv`, sea cual sea su valor. */
+private fun htmlQuitarEtiquetas(html: String): String {
+    val quitar = ArrayList<IntRange>()
+    quitar.addAll(htmlEtiquetas(html, "base"))
+    htmlEtiquetas(html, "meta").filterTo(quitar) { HTML_RE_HTTP_EQUIV.containsMatchIn(html.substring(it.first, it.last + 1)) }
+    if (quitar.isEmpty()) return html
+    quitar.sortBy { it.first }
+    val sb = StringBuilder(html.length)
+    var pos = 0
+    for (r in quitar) {
+        if (r.first < pos) continue
+        sb.append(html, pos, r.first)
+        pos = r.last + 1
     }
-    // Sin <html> ni <head>: se antepone la política (tras un doctype, para no cambiar el modo de
-    // renderizado); el navegador la ubica en un <head> implícito.
-    val doctype = HTML_RE_DOCTYPE.find(html)
-    val corte = if (doctype != null) doctype.range.last + 1 else 0
-    return html.substring(0, corte) + "<head>$HTML_META_CSP</head>" + html.substring(corte)
+    sb.append(html, pos, html.length)
+    return sb.toString()
 }
 
 private fun htmlContarRecursosExternos(html: String): Int {
     var n = 0
-    for (m in HTML_RE_IMG.findAll(html)) {
-        if (htmlEsExterno(htmlAtributo(HTML_RE_SRC, m.value))) n++
+    for ((etiqueta, atributos) in HTML_ATRIBUTOS_RECURSO) {
+        for (r in htmlEtiquetas(html, etiqueta)) {
+            val tag = html.substring(r.first, r.last + 1)
+            if (atributos.any { htmlEsExterno(htmlAtributo(it, tag)) }) n++
+        }
     }
-    for (m in HTML_RE_LINK.findAll(html)) {
-        if (HTML_RE_ESTILO.containsMatchIn(m.value) && htmlEsExterno(htmlAtributo(HTML_RE_HREF, m.value))) n++
+    for (r in htmlEtiquetas(html, "link")) {
+        val tag = html.substring(r.first, r.last + 1)
+        if (HTML_RE_ESTILO.containsMatchIn(tag) && htmlEsExterno(htmlAtributo("href", tag))) n++
     }
+    for (m in HTML_RE_URL_CSS.findAll(html)) if (htmlEsExterno(m.groupValues[2].trim())) n++
+    n += HTML_RE_IMPORT.findAll(html).count()
     return n
 }
 
-private fun htmlAtributo(re: Regex, etiqueta: String): String? {
+private fun htmlAtributo(nombre: String, etiqueta: String): String? {
+    val re = Regex("(?<![\\w-])$nombre\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", HTML_OPCIONES)
     val g = re.find(etiqueta)?.groupValues ?: return null
     return (g[1].ifEmpty { g[2] }.ifEmpty { g[3] }).trim()
 }
 
 private fun htmlEsExterno(valor: String?): Boolean =
-    !valor.isNullOrEmpty() && !valor.startsWith("data:", ignoreCase = true)
+    !valor.isNullOrEmpty() && !valor.startsWith("data:", ignoreCase = true) && !valor.startsWith("#")

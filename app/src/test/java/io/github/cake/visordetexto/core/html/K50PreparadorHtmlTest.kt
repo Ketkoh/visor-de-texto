@@ -19,27 +19,21 @@ class K50PreparadorHtmlTest {
     private fun listo(s: String) = listo(s.toByteArray(Charsets.UTF_8))
 
     @Test
-    fun K50_preparador_insertaCspTrasHead() {
+    fun K50_preparador_antepuneCspAlInicioConHead() {
         val r = listo("<html><head><title>t</title></head><body>x</body></html>")
-        assertEquals("<html><head>$metaCsp<title>t</title></head><body>x</body></html>", r.html)
+        assertEquals("$metaCsp<html><head><title>t</title></head><body>x</body></html>", r.html)
     }
 
     @Test
-    fun K50_preparador_insertaCspSinHeadCreandoUno() {
+    fun K50_preparador_antepuneCspSinHead() {
         val r = listo("<html><body>x</body></html>")
-        assertEquals("<html><head>$metaCsp</head><body>x</body></html>", r.html)
+        assertEquals("$metaCsp<html><body>x</body></html>", r.html)
     }
 
     @Test
-    fun K50_preparador_insertaCspConEtiquetasEnMayusculas() {
+    fun K50_preparador_antepuneCspConEtiquetasEnMayusculas() {
         val r = listo("<HTML><HEAD ID=a><TITLE>t</TITLE></HEAD><BODY>x</BODY></HTML>")
-        assertTrue(r.html.startsWith("<HTML><HEAD ID=a>$metaCsp<TITLE>"))
-    }
-
-    @Test
-    fun K50_preparador_noConfundeHeaderConHead() {
-        val r = listo("<html><body><header>h</header></body></html>")
-        assertEquals("<html><head>$metaCsp</head><body><header>h</header></body></html>", r.html)
+        assertTrue(r.html.startsWith("$metaCsp<HTML><HEAD ID=a>"))
     }
 
     @Test
@@ -47,24 +41,53 @@ class K50PreparadorHtmlTest {
         val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
             "<html><head></head><body>ñ</body></html>".toByteArray(Charsets.UTF_8)
         val r = listo(bytes)
-        assertTrue(r.html.startsWith("<html><head>$metaCsp"))
+        assertTrue(r.html.startsWith("$metaCsp<html>"))
         assertTrue(r.html.contains("ñ"))
     }
 
     @Test
     fun K50_preparador_sinHtmlNiHeadNoRompeElContenido() {
-        val r = listo("<p>hola <b>mundo</b></p>")
-        assertEquals("<head>$metaCsp</head><p>hola <b>mundo</b></p>", r.html)
+        assertEquals("$metaCsp<p>hola <b>mundo</b></p>", listo("<p>hola <b>mundo</b></p>").html)
     }
 
     @Test
-    fun K50_preparador_sinHtmlRespetaDoctypeAlInicio() {
-        val r = listo("<!DOCTYPE html><p>x</p>")
-        assertEquals("<!DOCTYPE html><head>$metaCsp</head><p>x</p>", r.html)
+    fun K50_preparador_cspTrasDoctypeYComentariosIniciales() {
+        assertEquals("<!DOCTYPE html>$metaCsp<p>x</p>", listo("<!DOCTYPE html><p>x</p>").html)
+        assertEquals(
+            "  <!-- a --><!-- b -->\n<!doctype HTML>$metaCsp<html></html>",
+            listo("  <!-- a --><!-- b -->\n<!doctype HTML><html></html>").html,
+        )
     }
 
     @Test
-    fun K50_preparador_neutralizaRefreshYBase() {
+    fun K50_preparador_headDentroDeComentarioNoDesplazaLaCsp() {
+        val r = listo("<p>a</p><!--<head>--><p>b</p>")
+        assertTrue(r.html.startsWith(metaCsp))
+        assertEquals(1, Regex("Content-Security-Policy").findAll(r.html).count())
+    }
+
+    @Test
+    fun K50_preparador_headDentroDeScriptNoDesplazaLaCsp() {
+        val r = listo("<script>var s='<head>';</script><p>b</p>")
+        assertTrue(r.html.startsWith(metaCsp))
+        assertEquals(1, Regex("Content-Security-Policy").findAll(r.html).count())
+    }
+
+    @Test
+    fun K50_preparador_headDentroDeAtributoNoDesplazaLaCsp() {
+        val r = listo("<p title=\"<head>\">x</p>")
+        assertTrue(r.html.startsWith(metaCsp))
+        assertEquals(1, Regex("Content-Security-Policy").findAll(r.html).count())
+    }
+
+    @Test
+    fun K50_preparador_textoAntesDeHeadNoDejaLaCspEnElBody() {
+        val r = listo("<p>x</p><head><title>t</title></head>")
+        assertTrue(r.html.startsWith(metaCsp + "<p>x</p>"))
+    }
+
+    @Test
+    fun K50_preparador_quitaBaseYTodoMetaConHttpEquiv() {
         val r = listo(
             "<html><head><META HTTP-EQUIV=\"Refresh\" content=\"0;url=https://x.org\">" +
                 "<base href=\"https://x.org/\"><meta charset=\"utf-8\"></head><body>x</body></html>",
@@ -72,13 +95,39 @@ class K50PreparadorHtmlTest {
         assertFalse(r.html.contains("refresh", ignoreCase = true))
         assertFalse(r.html.contains("<base", ignoreCase = true))
         assertTrue(r.html.contains("<meta charset=\"utf-8\">"))
-        assertTrue(r.html.contains(metaCsp))
+        assertEquals(1, Regex("<meta", RegexOption.IGNORE_CASE).findAll(r.html).count { true } - 1)
     }
 
     @Test
-    fun K50_preparador_neutralizaRefreshConComillasSimples() {
-        val r = listo("<head><meta http-equiv='refresh' content='5'></head>")
+    fun K50_preparador_refreshConComillasSimplesYValorOfuscado() {
+        val r = listo("<head><meta http-equiv='refresh' content='5'><meta http-equiv=\"&#114;efresh\" content=\"5\"></head>")
         assertFalse(r.html.contains("refresh", ignoreCase = true))
+        assertFalse(r.html.contains("&#114;"))
+    }
+
+    @Test
+    fun K50_preparador_atributoConMayorQueNoCortaLaEtiqueta() {
+        val r = listo("<head><meta name=\"a>\" http-equiv=\"refresh\" content=\"0;url=https://x.org\"><title>t</title></head>")
+        assertFalse(r.html.contains("refresh", ignoreCase = true))
+        assertFalse(r.html.contains("x.org"))
+        assertTrue(r.html.contains("<title>t</title>"))
+    }
+
+    @Test
+    fun K50_preparador_quitaOtrosHttpEquivYBaseConComillas() {
+        val r = listo("<head><meta http-equiv=\"set-cookie\" content=\"a=b\"><base target=\"x>y\" href=\"https://x.org\"></head>")
+        assertFalse(r.html.contains("set-cookie"))
+        assertFalse(r.html.contains("<base"))
+    }
+
+    @Test
+    fun K50_preparador_etiquetaSinCerrarNoCuelgaNiRompe() {
+        val sb = StringBuilder()
+        repeat(20000) { sb.append("<meta ") }
+        val t0 = System.nanoTime()
+        val r = listo(sb.toString())
+        assertTrue(r.html.startsWith(metaCsp))
+        assertTrue("tardó demasiado", (System.nanoTime() - t0) / 1_000_000 < 3000)
     }
 
     @Test
@@ -95,8 +144,11 @@ class K50PreparadorHtmlTest {
     }
 
     @Test
-    fun K50_preparador_topePersonalizado() {
-        assertTrue(prepararHtmlParaPagina(ByteArray(11) { 'a'.code.toByte() }, tope = 10) is HtmlPreparado.NoDisponible)
+    fun K50_preparador_mensajeUsaElTopeReal() {
+        val r = prepararHtmlParaPagina(ByteArray(11) { 'a'.code.toByte() }, tope = 10) as HtmlPreparado.NoDisponible
+        assertTrue(r.motivo.contains("10 bytes"))
+        val r2 = prepararHtmlParaPagina(ByteArray(2 * 1024 * 1024 + 1), tope = 2 * 1024 * 1024) as HtmlPreparado.NoDisponible
+        assertTrue(r2.motivo.contains("2 MiB"))
     }
 
     @Test
@@ -116,6 +168,18 @@ class K50PreparadorHtmlTest {
             """.trimIndent(),
         )
         assertEquals(AvisosHtmlPagina(scripts = 2, recursosExternos = 4, formularios = 1), r.avisos)
+    }
+
+    @Test
+    fun K50_preparador_cuentaOtrosRecursosExternos() {
+        val r = listo(
+            "<style>@import 'a.css'; body{background:url(https://x.org/b.png)} i{background:url(\"data:image/png;base64,AA\")}</style>" +
+                "<iframe src=\"https://x.org\"></iframe><object data=\"o.swf\"></object>" +
+                "<video src=\"v.mp4\" poster=\"p.png\"></video><audio src=\"a.mp3\"></audio>" +
+                "<img srcset=\"a.png 1x\"><embed src=\"e.bin\">",
+        )
+        // @import, url(https), iframe, object, video, audio, img srcset, embed
+        assertEquals(8, r.avisos.recursosExternos)
     }
 
     @Test

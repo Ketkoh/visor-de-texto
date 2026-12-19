@@ -31,9 +31,22 @@ internal fun webViewUrlPermitida(url: String): Boolean {
     return u.startsWith("data:") || u.startsWith("about:")
 }
 
+/** `true` si el enlace tocado se entrega al callback: solo http, https y mailto. */
+internal fun webViewEnlaceEntregable(url: String): Boolean {
+    val u = url.trimStart().lowercase()
+    return u.startsWith("http://") || u.startsWith("https://") || u.startsWith("mailto:")
+}
+
 /**
  * Cliente del WebView aislado (K-50): vacía toda petición que no sea `data:`, no navega nunca
- * (pasa el enlace a [alTocarEnlace]) y evita que la app se cierre si cae el proceso de render.
+ * y evita que la app se cierre si cae el proceso de render.
+ *
+ * [alTocarEnlace] solo se llama para un toque real del usuario (gesto) en el marco principal y
+ * con esquema http, https o mailto; las demás navegaciones se ignoran en silencio. Quien reciba
+ * el callback NUNCA debe usar `Intent.parseUri` y debe abrir la URL solo con `ACTION_VIEW`,
+ * `CATEGORY_BROWSABLE` y confirmación del usuario.
+ *
+ * [alBloquear] se invoca en el hilo de red del WebView, no en el hilo principal.
  */
 internal class ClienteWebViewAislado(
     private val alTocarEnlace: (String) -> Unit,
@@ -56,15 +69,17 @@ internal class ClienteWebViewAislado(
     }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        request?.url?.toString()?.let(alTocarEnlace)
+        val url = request?.url?.toString()
+        if (request != null && url != null && request.hasGesture() && request.isForMainFrame &&
+            webViewEnlaceEntregable(url)
+        ) {
+            alTocarEnlace(url)
+        }
         return true
     }
 
-    @Deprecated("Variante anterior a API 24; se mantiene por coherencia.")
-    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-        url?.let(alTocarEnlace)
-        return true
-    }
+    @Deprecated("Variante anterior a API 24; con minSdk 24 no se usa. No navega ni entrega nada.")
+    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
 
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         alFallar()
@@ -105,7 +120,8 @@ fun configurarWebViewSeguro(
         javaScriptCanOpenWindowsAutomatically = false
         mediaPlaybackRequiresUserGesture = true
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+        // Ninguna URL http(s) se carga, así que Safe Browsing no aporta y podría consultar a Play Services.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = false
     }
     // Sin addJavascriptInterface y sin WebChromeClient: no hay permisos que conceder
     // (sin cliente, las solicitudes de permiso del WebView no se atienden).
@@ -113,7 +129,9 @@ fun configurarWebViewSeguro(
     webView.webViewClient = ClienteWebViewAislado(alTocarEnlace, alFallar, alBloquear)
     webView.isLongClickable = false
     webView.setOnLongClickListener { true }
-    webView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        webView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+    }
 }
 
 /** Carga [html] sin URL base y aplica el `textZoom` que corresponde a [tamanoLetraSp]. */
