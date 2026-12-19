@@ -9,12 +9,12 @@ import io.github.cake.visordetexto.core.documento.Limites
 import io.github.cake.visordetexto.core.documento.Metadatos
 import io.github.cake.visordetexto.core.documento.Parrafo
 import io.github.cake.visordetexto.core.documento.ResultadoLectura
-import io.github.cake.visordetexto.core.zip.ResultadoIndice
-import io.github.cake.visordetexto.core.zip.leerIndiceZipConVentana
-import io.github.cake.visordetexto.core.zip.nombreVisibleZip
 import io.github.cake.visordetexto.core.documento.Tabla
 import io.github.cake.visordetexto.core.documento.Tramo
 import io.github.cake.visordetexto.core.formatearTamano
+import io.github.cake.visordetexto.core.zip.ResultadoIndice
+import io.github.cake.visordetexto.core.zip.leerIndiceZipConVentana
+import io.github.cake.visordetexto.core.zip.nombreVisibleZip
 import java.io.InputStream
 
 /**

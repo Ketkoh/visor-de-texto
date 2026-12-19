@@ -213,14 +213,6 @@ class K49ZipNavegableTest {
     }
 
     @Test
-    fun K49_extractor_limiteDeEntradasRecorridas() {
-        val zip = k49Zip("a" to k49Texto("1"), "b" to k49Texto("2"), "c" to k49Texto("3"))
-        val r = k49Extraer(zip, k49Entrada(zip, "c"), LimitesExtraccion(maxEntradasRecorridas = 2))
-        assertTrue("$r", r is ResultadoExtraccion.Error)
-        assertEquals(CodigoErrorExtraccion.LIMITE_EXCEDIDO, (r as ResultadoExtraccion.Error).codigo)
-    }
-
-    @Test
     fun K49_extractor_limiteDeBytesComprimidos() {
         val ruido = ByteArray(200_000).also { java.util.Random(7).nextBytes(it) }
         val zip = k49Zip("a.bin" to ruido, "b.txt" to k49Texto("fin"))
@@ -258,12 +250,10 @@ class K49ZipNavegableTest {
         val zip = k49Zip("a.txt" to k49Texto("hola"))
         val falsa = k49Entrada(zip, "a.txt").copy(nombre = "otro.txt")
         val r = k49Extraer(zip, falsa)
-        assertEquals(
-            ResultadoExtraccion.Error(CodigoErrorExtraccion.NO_ENCONTRADO, "No se encontró el archivo dentro del ZIP"),
-            r,
-        )
-        val segunda = k49Entrada(zip, "a.txt").copy(ocurrencia = 1)
-        assertEquals(CodigoErrorExtraccion.NO_ENCONTRADO, (k49Extraer(zip, segunda) as ResultadoExtraccion.Error).codigo)
+        // Con extraccion por offset, un nombre que no esta en esa posicion es un ZIP que no coincide con su indice.
+        assertEquals(ResultadoExtraccion.Error(CodigoErrorExtraccion.DANADO, MOTIVO_NO_COINCIDE_ZIP), r)
+        val fueraDeRango = k49Entrada(zip, "a.txt").copy(offsetLocal = 10_000_000)
+        assertEquals(CodigoErrorExtraccion.DANADO, (k49Extraer(zip, fueraDeRango) as ResultadoExtraccion.Error).codigo)
     }
 
     @Test
@@ -299,7 +289,7 @@ class K49ZipNavegableTest {
         assertTrue("$r", r is ResultadoExtraccion.Error)
         r as ResultadoExtraccion.Error
         assertEquals(CodigoErrorExtraccion.DANADO, r.codigo)
-        assertTrue(r.motivo.startsWith("Archivo dañado"))
+        assertEquals(MOTIVO_NO_COINCIDE_ZIP, r.motivo)
     }
 
     @Test

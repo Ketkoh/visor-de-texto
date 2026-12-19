@@ -1,9 +1,12 @@
 package io.github.cake.visordetexto.core.zip
 
+import java.io.ByteArrayInputStream
+import java.io.EOFException
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.SequenceInputStream
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CancellationException
 import java.util.zip.CRC32
@@ -15,16 +18,12 @@ import java.util.zip.ZipInputStream
  *
  * @property maxBytesArchivo máximo de bytes REALES descomprimidos de la entrada (no lo que diga la cabecera).
  * @property maxRazonCompresion razón máxima descomprimido/comprimido de la entrada (se aplica desde 1 MiB).
- * @property maxEntradasRecorridas máximo de entradas que se recorren hasta llegar a la buscada.
- * @property maxBytesComprimidos máximo de bytes comprimidos que se consumen del ZIP.
- * @property maxBytesRecorridos máximo de bytes descomprimidos de TODAS las entradas recorridas (las saltadas también se descomprimen).
+ * @property maxBytesComprimidos máximo de bytes que se consumen del ZIP: los saltados hasta la entrada más los suyos.
  */
 data class LimitesExtraccion(
     val maxBytesArchivo: Long = 20L * 1024 * 1024,
     val maxRazonCompresion: Int = 100,
-    val maxEntradasRecorridas: Int = 10_000,
     val maxBytesComprimidos: Long = 50L * 1024 * 1024,
-    val maxBytesRecorridos: Long = 200L * 1024 * 1024,
 )
 
 /** Motivo de fallo de [extraerEntrada]. */
@@ -42,21 +41,26 @@ sealed interface ResultadoExtraccion {
 }
 
 private const val UN_MIB = 1L shl 20
+private const val SIG_LOCAL = 0x04034B50L
+
+/** Motivo cuando el contenido del ZIP no coincide con su directorio central. */
+const val MOTIVO_NO_COINCIDE_ZIP: String =
+    "El contenido del ZIP no coincide con su índice; por reducción de riesgo no se abre."
 
 private class FalloExtraccion(val codigo: CodigoErrorExtraccion, motivo: String) : RuntimeException(motivo)
 
-/** Cuenta (y limita) los bytes comprimidos que se leen. No cierra el flujo original. */
+/** Cuenta (y limita) los bytes que se leen o saltan del ZIP. No cierra el flujo original. */
 private class EntradaContada(entrada: InputStream, private val maximo: Long) : FilterInputStream(entrada) {
     var consumidos = 0L
         private set
 
-    private fun contar(n: Int): Int {
+    private fun contar(n: Long): Long {
         if (n > 0) {
             consumidos += n
             if (consumidos > maximo) {
                 throw FalloExtraccion(
                     CodigoErrorExtraccion.LIMITE_EXCEDIDO,
-                    "El ZIP supera el tamaño comprimido que se recorre; por reducción de riesgo no se abre.",
+                    "El ZIP supera el tamaño que se recorre; por reducción de riesgo no se abre.",
                 )
             }
         }
@@ -69,18 +73,17 @@ private class EntradaContada(entrada: InputStream, private val maximo: Long) : F
         return b
     }
 
-    override fun read(b: ByteArray, off: Int, len: Int): Int = contar(super.read(b, off, len))
-
-    override fun skip(n: Long): Long {
-        val s = super.skip(n)
-        if (s > 0) contar(s.toInt().coerceAtLeast(1))
-        return s
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val n = super.read(b, off, len)
+        if (n > 0) contar(n.toLong())
+        return n
     }
+
+    override fun skip(n: Long): Long = contar(super.skip(n))
 
     override fun close() = Unit
 }
 
-/** Canal de salida que convierte los fallos de escritura en [CodigoErrorExtraccion.ERROR_ESCRITURA]. */
 private fun escribir(salida: OutputStream, b: ByteArray, n: Int) {
     try {
         salida.write(b, 0, n)
@@ -89,22 +92,45 @@ private fun escribir(salida: OutputStream, b: ByteArray, n: Int) {
     }
 }
 
-/** El nombre local (leído como ISO-8859-1) coincide con el nombre del directorio central. */
-private fun coincide(local: String, nombre: String): Boolean {
-    if (local == nombre) return true
-    val bytes = local.toByteArray(StandardCharsets.ISO_8859_1)
-    return String(bytes, CODIFICACION_ZIP_CLASICA) == nombre || String(bytes, StandardCharsets.UTF_8) == nombre
+private fun noCoincide() = FalloExtraccion(CodigoErrorExtraccion.DANADO, MOTIVO_NO_COINCIDE_ZIP)
+
+/** Salta exactamente [n] bytes sin descomprimir nada; los bytes saltados cuentan contra el tope. */
+private fun saltar(entrada: InputStream, n: Long) {
+    var falta = n
+    while (falta > 0) {
+        val s = entrada.skip(falta)
+        if (s > 0) {
+            falta -= s
+        } else {
+            if (entrada.read() < 0) throw noCoincide()
+            falta--
+        }
+    }
 }
 
+private fun leerExacto(entrada: InputStream, n: Int): ByteArray {
+    val b = ByteArray(n)
+    var leidos = 0
+    while (leidos < n) {
+        val k = entrada.read(b, leidos, n - leidos)
+        if (k < 0) throw EOFException()
+        leidos += k
+    }
+    return b
+}
+
+private fun u16(b: ByteArray, p: Int): Int = (b[p].toInt() and 0xFF) or ((b[p + 1].toInt() and 0xFF) shl 8)
+private fun u32(b: ByteArray, p: Int): Long = u16(b, p).toLong() or (u16(b, p + 2).toLong() shl 16)
+
 /**
- * Extrae en flujo una sola entrada de un ZIP: recorre [entrada] con `ZipInputStream` hasta la entrada con el mismo
- * nombre y la misma ocurrencia que [objetivo] y copia sus bytes a [salida] sin cargarla entera en memoria.
- * No cierra [entrada] ni [salida].
+ * Extrae en flujo una sola entrada de un ZIP: salta (sin descomprimir) hasta el offset de su cabecera local según el
+ * directorio central y copia sus bytes a [salida] sin cargarla entera en memoria. No cierra [entrada] ni [salida].
  *
- * Cuenta los bytes REALES descomprimidos (no confía en la cabecera) y se detiene al superar algún límite de
- * [limites]. Rechaza carpetas, entradas cifradas y métodos distintos de 0 y 8. Verifica el CRC32 contra el de la
- * cabecera local y lo devuelve calculado. Si falla a mitad de camino, [salida] puede tener bytes parciales:
- * quien llama debe descartarlos.
+ * La entrada en ese offset debe coincidir con [objetivo]: mismo nombre (bytes exactos, con la codificación del
+ * directorio central), mismo método, mismo CRC32 y mismo tamaño real. Si algo no coincide devuelve un error DANADO
+ * con [MOTIVO_NO_COINCIDE_ZIP]. Cuenta los bytes REALES descomprimidos (no confía en la cabecera) y se detiene al
+ * superar [limites]. Rechaza carpetas, entradas cifradas y métodos distintos de 0 y 8. Si falla a mitad de camino,
+ * [salida] puede tener bytes parciales: quien llama debe descartarlos.
  */
 fun extraerEntrada(
     entrada: InputStream,
@@ -121,10 +147,10 @@ fun extraerEntrada(
     } catch (e: ZipException) {
         val mensaje = e.message.orEmpty().lowercase()
         val motivo = when {
-            "crc" in mensaje -> "Archivo dañado: la suma de comprobación (CRC) no coincide con la del ZIP."
-            // Android rechaza al recorrer nombres con ".." (recorrido de rutas).
-            "traversal" in mensaje ->
-                "El ZIP contiene rutas no seguras que impiden recorrerlo; por reducción de riesgo no se abre."
+            "crc" in mensaje -> MOTIVO_NO_COINCIDE_ZIP
+            // Android rechaza los nombres con ".." (recorrido de rutas), también en la propia entrada.
+            ("traversal" in mensaje || "invalid zip entry path" in mensaje) ->
+                "La ruta del archivo no es segura; por reducción de riesgo no se abre."
             else -> "Archivo dañado dentro del ZIP."
         }
         ResultadoExtraccion.Error(CodigoErrorExtraccion.DANADO, motivo)
@@ -154,56 +180,54 @@ private fun extraer(
         )
     }
     if (objetivo.sinComprimir > limites.maxBytesArchivo) throw excedeArchivo(limites)
+    if (objetivo.offsetLocal < 0) throw noCoincide()
 
     val contada = EntradaContada(entrada, limites.maxBytesComprimidos)
-    // ISO-8859-1 conserva los bytes de nombres sin la marca UTF-8; `coincide` los reinterpreta.
-    val zip = ZipInputStream(contada, StandardCharsets.ISO_8859_1)
+    saltar(contada, objetivo.offsetLocal)
+
+    // Cabecera local: se valida con los bytes crudos antes de dársela a ZipInputStream.
+    val fija = try { leerExacto(contada, 30) } catch (e: EOFException) { throw noCoincide() }
+    if (u32(fija, 0) != SIG_LOCAL) throw noCoincide()
+    val flagsLocal = u16(fija, 6)
+    val metodoLocal = u16(fija, 8)
+    val largoNombre = u16(fija, 26)
+    if (flagsLocal and 1 != 0) {
+        throw FalloExtraccion(CodigoErrorExtraccion.CIFRADO, "El archivo está cifrado o protegido con contraseña; no se puede abrir.")
+    }
+    if (metodoLocal != objetivo.metodo) throw noCoincide()
+    val nombreLocal = try { leerExacto(contada, largoNombre) } catch (e: EOFException) { throw noCoincide() }
+    val esperado = objetivo.nombre.toByteArray(if (objetivo.utf8) StandardCharsets.UTF_8 else CODIFICACION_ZIP_CLASICA)
+    if (!nombreLocal.contentEquals(esperado)) throw noCoincide()
+    if (((flagsLocal and 0x800) != 0) != objetivo.utf8) throw noCoincide()
+
+    val inicio = contada.consumidos
+    val zip = ZipInputStream(
+        SequenceInputStream(ByteArrayInputStream(fija + nombreLocal), contada),
+        if (objetivo.utf8) StandardCharsets.UTF_8 else CODIFICACION_ZIP_CLASICA,
+    )
+    zip.nextEntry ?: throw noCoincide()
+
     val buffer = ByteArray(8192)
-    var recorridas = 0
-    var vistasConNombre = 0
-    var totalRecorrido = 0L
+    var escritos = 0L
+    val crc = CRC32()
     while (true) {
-        val e = zip.nextEntry ?: throw noEncontrado()
-        recorridas++
-        if (recorridas > limites.maxEntradasRecorridas) {
+        val n = zip.read(buffer, 0, buffer.size)
+        if (n < 0) break
+        escritos += n
+        if (escritos > limites.maxBytesArchivo) throw excedeArchivo(limites)
+        val comprimidos = contada.consumidos - inicio + 512 // margen por lo leído por adelantado
+        if (escritos > UN_MIB && escritos > comprimidos * limites.maxRazonCompresion.toLong()) {
             throw FalloExtraccion(
                 CodigoErrorExtraccion.LIMITE_EXCEDIDO,
-                "El ZIP tiene demasiadas entradas; por reducción de riesgo no se abre.",
+                "La razón de compresión del archivo es sospechosa; por reducción de riesgo no se abre.",
             )
         }
-        val esElNombre = coincide(e.name, objetivo.nombre)
-        val esObjetivo = esElNombre && vistasConNombre++ == objetivo.ocurrencia
-        val inicio = contada.consumidos
-        var escritos = 0L
-        val crc = CRC32()
-        while (true) {
-            val n = zip.read(buffer, 0, buffer.size)
-            if (n < 0) break
-            totalRecorrido += n
-            if (totalRecorrido > limites.maxBytesRecorridos) {
-                throw FalloExtraccion(
-                    CodigoErrorExtraccion.LIMITE_EXCEDIDO,
-                    "El ZIP descomprimido supera el máximo que se recorre; por reducción de riesgo no se abre.",
-                )
-            }
-            if (!esObjetivo) continue
-            escritos += n
-            if (escritos > limites.maxBytesArchivo) throw excedeArchivo(limites)
-            val comprimidos = contada.consumidos - inicio + 512 // el último bloque leído puede venir del anterior
-            if (escritos > UN_MIB && escritos > comprimidos * limites.maxRazonCompresion.toLong()) {
-                throw FalloExtraccion(
-                    CodigoErrorExtraccion.LIMITE_EXCEDIDO,
-                    "La razón de compresión del archivo es sospechosa; por reducción de riesgo no se abre.",
-                )
-            }
-            crc.update(buffer, 0, n)
-            escribir(salida, buffer, n)
-        }
-        if (esObjetivo) {
-            // ZipInputStream ya comparó el CRC con el de la cabecera: si no coincidía lanzó ZipException.
-            return ResultadoExtraccion.Exito(escritos, crc.value)
-        }
+        crc.update(buffer, 0, n)
+        escribir(salida, buffer, n)
     }
+    // ZipInputStream ya comparó el CRC y el tamaño con los de la cabecera local o el descriptor.
+    if (escritos != objetivo.sinComprimir || crc.value != objetivo.crc32) throw noCoincide()
+    return ResultadoExtraccion.Exito(escritos, crc.value)
 }
 
 private fun excedeArchivo(limites: LimitesExtraccion): FalloExtraccion {
@@ -213,5 +237,3 @@ private fun excedeArchivo(limites: LimitesExtraccion): FalloExtraccion {
         "El archivo supera $mib MiB descomprimido; por reducción de riesgo no se abre.",
     )
 }
-
-private fun noEncontrado() = FalloExtraccion(CodigoErrorExtraccion.NO_ENCONTRADO, "No se encontró el archivo dentro del ZIP")

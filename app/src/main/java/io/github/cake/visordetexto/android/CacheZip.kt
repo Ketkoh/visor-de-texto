@@ -4,17 +4,19 @@ import android.content.ContentResolver
 import android.net.Uri
 import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.documento.detectarFormato
-import io.github.cake.visordetexto.core.documento.esArchivoDeCodigo
 import io.github.cake.visordetexto.core.zip.EntradaZip
 import io.github.cake.visordetexto.core.zip.LimitesExtraccion
 import io.github.cake.visordetexto.core.zip.ResultadoExtraccion
+import io.github.cake.visordetexto.core.zip.extensionPermitidaZip
 import io.github.cake.visordetexto.core.zip.extraerEntrada
-import io.github.cake.visordetexto.core.zip.nombreVisibleZip
+import io.github.cake.visordetexto.core.zip.nombreVisibleDe
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Resultado de [CacheZip.extraer]. */
 sealed interface ResultadoCache {
@@ -42,7 +44,9 @@ sealed interface ResultadoCache {
  *  - Los archivos se escriben con un nombre GENERADO (UUID más una extensión de una lista permitida, o ".bin").
  *    Nunca se usa el nombre ni la ruta interna del ZIP para crear archivos.
  *  - Solo se escribe en la caché de la app: nunca en el ZIP original ni en el almacenamiento compartido.
- *  - La caché no pasa de [topeCacheBytes]: al excederse se borran los archivos más antiguos.
+ *  - La caché no pasa de [topeCacheBytes]: se reserva espacio antes de extraer y, al excederse, se borran los
+ *    archivos más antiguos.
+ *  - Un solo candado cubre extraer, podar y limpiar, así que la poda nunca borra el parcial de otra extracción.
  *
  * @param cacheDir carpeta de caché de la app (`context.cacheDir`).
  */
@@ -52,19 +56,33 @@ class CacheZip(
     private val topeCacheBytes: Long = TOPE_CACHE,
 ) {
     private val carpeta = File(cacheDir, NOMBRE_CARPETA)
+    private val candado = ReentrantLock()
 
     /**
      * Extrae [entrada] del ZIP en [uriZip] a la caché. [nivelZip] es el nivel del ZIP que se está navegando:
      * 0 si se abrió desde el almacenamiento y 1 si a su vez salió de otro ZIP. Con nivel 1 o más no se extrae.
+     * Además, un `file://` dentro de la propia caché cuenta como nivel 1 aunque quien llama diga 0.
      */
     fun extraer(resolver: ContentResolver, uriZip: Uri, entrada: EntradaZip, nivelZip: Int = 0): ResultadoCache {
-        if (nivelZip >= 1) return ResultadoCache.Error(MOTIVO_ANIDADO)
+        if (nivelZip >= 1 || estaEnLaCache(uriZip)) return ResultadoCache.Error(MOTIVO_ANIDADO)
         if (entrada.carpeta) return ResultadoCache.Error("Una carpeta no se puede abrir como archivo.")
         val nombreVisible = nombreVisibleDe(entrada.nombre)
+        return candado.withLock { extraerBloqueado(resolver, uriZip, entrada, nombreVisible, nivelZip) }
+    }
+
+    private fun extraerBloqueado(
+        resolver: ContentResolver,
+        uriZip: Uri,
+        entrada: EntradaZip,
+        nombreVisible: String,
+        nivelZip: Int,
+    ): ResultadoCache {
         if (!carpeta.isDirectory && !carpeta.mkdirs() && !carpeta.isDirectory) {
             return ResultadoCache.Error("No se pudo preparar la carpeta temporal.")
         }
-        val destino = File(carpeta, UUID.randomUUID().toString() + extensionPermitida(nombreVisible))
+        // Se reserva espacio: el tamaño declarado (acotado por el límite real) debe caber en el tope.
+        podar(conservar = null, reservar = minOf(maxOf(entrada.sinComprimir, 0L), limites.maxBytesArchivo))
+        val destino = File(carpeta, UUID.randomUUID().toString() + extensionPermitidaZip(nombreVisible))
         var correcto = false
         try {
             val flujo = resolver.openInputStream(uriZip)
@@ -73,23 +91,34 @@ class CacheZip(
                 FileOutputStream(destino).use { salida -> extraerEntrada(entradaZip, entrada, salida, limites) }
             }
             if (resultado is ResultadoExtraccion.Error) return ResultadoCache.Error(resultado.motivo)
-            val cabecera = leerCabecera(destino)
-            val formato = detectarFormato(nombreVisible, null, cabecera)
+            val formato = detectarFormato(nombreVisible, null, leerCabecera(destino))
             correcto = true
-            podar(destino)
+            podar(conservar = destino, reservar = 0)
             return ResultadoCache.Exito(destino, nombreVisible, formato, nivelZip + 1)
         } catch (e: IOException) {
             return ResultadoCache.Error("No se pudo extraer el archivo: error de lectura o escritura.")
-        } catch (e: SecurityException) {
-            return ResultadoCache.Error("No se tiene permiso para leer el ZIP.")
+        } catch (e: RuntimeException) {
+            val detalle = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            return ResultadoCache.Error("No se pudo abrir el ZIP: $detalle")
         } finally {
             if (!correcto) destino.delete()
         }
     }
 
+    /** `true` si [uri] es un `file://` cuya ruta canónica está dentro de `zip_abiertos`. */
+    private fun estaEnLaCache(uri: Uri): Boolean {
+        if (uri.scheme != "file") return false
+        val ruta = uri.path ?: return false
+        return try {
+            File(ruta).canonicalPath.startsWith(carpeta.canonicalPath + File.separator)
+        } catch (e: IOException) {
+            false
+        }
+    }
+
     /** Borra toda la carpeta `zip_abiertos`. Se llama al iniciar la app y al cerrar el ZIP. */
     fun limpiar() {
-        carpeta.deleteRecursively()
+        candado.withLock { carpeta.deleteRecursively() }
     }
 
     /**
@@ -112,10 +141,10 @@ class CacheZip(
         return copiados
     }
 
-    /** Borra los archivos más antiguos hasta que la caché quepa en el tope, sin tocar [conservar]. */
-    private fun podar(conservar: File) {
+    /** Borra los archivos más antiguos hasta que (uso + [reservar]) quepa en el tope, sin tocar [conservar]. Requiere el candado. */
+    private fun podar(conservar: File?, reservar: Long) {
         val archivos = carpeta.listFiles()?.filter { it.isFile } ?: return
-        var total = archivos.sumOf { it.length() }
+        var total = archivos.sumOf { it.length() } + reservar
         if (total <= topeCacheBytes) return
         for (f in archivos.filter { it != conservar }.sortedBy { it.lastModified() }) {
             if (total <= topeCacheBytes) break
@@ -145,27 +174,5 @@ class CacheZip(
 
         /** Motivo cuando se intenta extraer de un ZIP que ya salió de otro ZIP. */
         const val MOTIVO_ANIDADO = "Por reducción de riesgo solo se abre un nivel de ZIP dentro de otro."
-
-        private val EXTENSIONES_BASE = setOf(
-            "txt", "md", "csv", "json", "xml", "html", "htm", "rtf", "docx", "odt", "xlsx", "ods", "pptx", "odp",
-            "pdf", "zip",
-        )
-
-        /** Último componente del nombre, sin ruta y con los caracteres ocultos como `<U+XXXX>`; máximo 255 caracteres. */
-        internal fun nombreVisibleDe(nombreEntrada: String): String {
-            val ultimo = nombreEntrada.replace('\\', '/').trimEnd('/').substringAfterLast('/')
-            val visible = nombreVisibleZip(ultimo.ifEmpty { "archivo" })
-            return if (visible.length > 255) visible.substring(0, 255) else visible
-        }
-
-        /** ".ext" si la extensión de [nombre] está en la lista permitida (texto, Office, PDF, ZIP, código); si no, ".bin". */
-        internal fun extensionPermitida(nombre: String): String {
-            val punto = nombre.lastIndexOf('.')
-            if (punto < 0 || punto == nombre.length - 1) return ".bin"
-            val ext = nombre.substring(punto + 1).lowercase()
-            if (!ext.all { it in 'a'..'z' || it in '0'..'9' }) return ".bin"
-            val permitida = ext in EXTENSIONES_BASE || esArchivoDeCodigo("x.$ext", null)
-            return if (permitida) ".$ext" else ".bin"
-        }
     }
 }

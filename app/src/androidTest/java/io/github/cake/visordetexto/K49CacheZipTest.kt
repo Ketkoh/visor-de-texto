@@ -87,10 +87,31 @@ class K49CacheZipTest {
     fun K49_android_rutaPeligrosaNoDejaArchivosEnLaCache() {
         val uri = zip("../../fuera.txt" to "x".toByteArray())
         val r = cache().extraer(contexto.contentResolver, uri, indice(uri)[0])
-        // En Android el recorrido ya rechaza ".."; en cualquier caso no debe quedar nada ni salir de la cache.
-        if (r is ResultadoCache.Error) assertEquals(0, carpetaCache.listFiles()?.size ?: 0)
-        if (r is ResultadoCache.Exito) assertEquals(carpetaCache.canonicalFile, r.archivo.canonicalFile.parentFile)
+        // Android rechaza ".." al leer la propia entrada: error claro, nada en la cache y nada fuera de ella.
+        assertEquals(
+            ResultadoCache.Error("La ruta del archivo no es segura; por reducción de riesgo no se abre."),
+            r,
+        )
+        assertEquals(0, carpetaCache.listFiles()?.size ?: 0)
         assertFalse(File(raiz.parentFile, "fuera.txt").exists())
+    }
+
+    @Test
+    fun K49_android_fileDentroDeLaCacheCuentaComoNivelUnoAunqueSeaNivelCero() {
+        val uri = zip("a.txt" to "hola".toByteArray())
+        val c = cache()
+        val primero = c.extraer(contexto.contentResolver, uri, indice(uri)[0]) as ResultadoCache.Exito
+        // Se extrae un ZIP anidado, y quien llama "olvida" pasar el nivel: se bloquea igual por su ubicacion.
+        val interno = zip("b.txt" to "x".toByteArray())
+        val copia = File(carpetaCache, "interno.zip")
+        File(interno.path!!).copyTo(copia)
+        val uriInterno = Uri.fromFile(copia)
+        val entradas = indice(uriInterno)
+        assertEquals(ResultadoCache.Error(CacheZip.MOTIVO_ANIDADO), c.extraer(contexto.contentResolver, uriInterno, entradas[0], 0))
+        // Una ruta con ".." que resuelve dentro de la cache tambien se detecta (ruta canonica).
+        val rodeo = Uri.fromFile(File(carpetaCache, "../${CacheZip.NOMBRE_CARPETA}/interno.zip"))
+        assertEquals(ResultadoCache.Error(CacheZip.MOTIVO_ANIDADO), c.extraer(contexto.contentResolver, rodeo, entradas[0], 0))
+        assertTrue(primero.archivo.exists())
     }
 
     @Test

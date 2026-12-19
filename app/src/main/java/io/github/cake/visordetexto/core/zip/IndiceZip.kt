@@ -24,6 +24,9 @@ import java.util.concurrent.CancellationException
  * @property metodo método de compresión (0 = sin comprimir, 8 = deflate).
  * @property observaciones señales de riesgo (ruta peligrosa, cifrado, posible bomba, nombre engañoso,
  * doble extensión ejecutable, duplicado). Son reducción de riesgo, no garantía.
+ * @property offsetLocal posición de la cabecera local según el directorio central.
+ * @property crc32 CRC32 del contenido según el directorio central.
+ * @property utf8 `true` si el nombre está marcado como UTF-8; si no, se codificó en CP437.
  */
 data class EntradaZip(
     val posicion: Int,
@@ -36,6 +39,9 @@ data class EntradaZip(
     val cifrado: Boolean,
     val metodo: Int,
     val observaciones: List<String>,
+    val offsetLocal: Long = 0,
+    val crc32: Long = 0,
+    val utf8: Boolean = true,
 )
 
 /** Resultado de leer el índice (directorio central) de un ZIP. */
@@ -160,6 +166,9 @@ private class IndiceZipInterno(private val tamVentana: Int, private val topeLect
         val sinComprimir: Long,
         val fecha: String,
         val cifrado: Boolean,
+        val crc: Long,
+        val offsetLocal: Long,
+        val utf8: Boolean,
     ) {
         val carpeta: Boolean get() = nombre.endsWith("/")
     }
@@ -261,6 +270,9 @@ private class IndiceZipInterno(private val tamVentana: Int, private val topeLect
                     sinComprimir = sin,
                     fecha = fechaDos(dia, hora),
                     cifrado = flags and 1 != 0,
+                    crc = u32(d, p + 16),
+                    offsetLocal = offLocal,
+                    utf8 = flags and 0x800 != 0,
                 ),
             )
             p = finEntrada.toInt()
@@ -303,6 +315,9 @@ private class IndiceZipInterno(private val tamVentana: Int, private val topeLect
                     cifrado = e.cifrado,
                     metodo = e.metodo,
                     observaciones = obs,
+                    offsetLocal = e.offsetLocal,
+                    crc32 = e.crc,
+                    utf8 = e.utf8,
                 ),
             )
         }
