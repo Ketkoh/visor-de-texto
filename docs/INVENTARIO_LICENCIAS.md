@@ -158,7 +158,7 @@ Estado verificado en K-09c sobre `main` en el commit `5987e77` (20-12-2026). Las
     - ID 13 (descripción de la licencia): `This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://scripts.sil.org/OFL`
     - ID 14 (URL de la licencia): `https://scripts.sil.org/OFL`
     - Resultado: **ambos archivos llevan el aviso de copyright y la licencia (nombre y URL, no el texto completo) en su propia tabla `name`.** La cadena `SIL Open Font License` aparece en UTF-16BE en los dos archivos.
-- **Observación (no es un cambio de este documento):** el texto completo de la OFL está solo en `docs/licencias/`; no se empaqueta dentro del APK. Los `.ttf` sí llevan el aviso y la URL. Si se quiere acompañar la licencia completa con el APK (p. ej. una pantalla "Acerca de" o un recurso en `assets`), sería una tarjeta aparte. Esto es reducción de riesgo, no una conclusión legal.
+- **Texto completo dentro del APK (agregado por el coordinador en K-09c):** `app/src/main/assets/licencias/OFL-AtkinsonHyperlegible.txt` (copia idéntica del archivo de `docs/licencias/`) y `app/src/main/assets/licencias/AGPL-3.0.txt` (copia idéntica de `LICENSE`). Así cada copia del APK lleva la licencia completa de la fuente y la del proyecto, además del aviso y la URL que ya traen los `.ttf`. No hay pantalla que los muestre; quedan dentro del APK (`assets/licencias/`). Esto es reducción de riesgo, no una conclusión legal.
 - Los `.ttf` son los archivos tal como aparecen en `main`; no se comparó su hash con la distribución oficial.
 
 ### Íconos de la aplicación (inspeccionados en K-09c)
