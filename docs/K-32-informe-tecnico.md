@@ -3,7 +3,7 @@
 - **Corte:** 20-12-2026, sobre main `5987e77` (PR #50). Entrega: 21-12-2026.
 - **Equipo:** Camilo y Kevin, con asistencia de IA (coordinador, implementadores y revisores; ver la sección 7).
 - **Licencia del proyecto:** GNU AGPL-3.0. Inventario de terceros en `docs/INVENTARIO_LICENCIAS.md` (K-09c: 104 artefactos en la app distribuida, 103 Apache-2.0 y 1 BSD-2-Clause; ninguno incompatible). El APK lleva los textos completos de la AGPL-3.0 y de la OFL-1.1 de la fuente en `assets/licencias/`.
-- **Fuente de las cifras:** corridas de Gradle y `git` hechas por el coordinador; el detalle por ola está en `docs/COORDINACION.md`. Cada afirmación indica su nivel de evidencia: N0 = prueba manual informada por el equipo; N1 = pruebas automáticas con resultado en texto; N2 = revisión por otra IA con veredicto por criterio.
+- **Fuente de las cifras:** corridas de Gradle y `git` hechas por el coordinador; el detalle por ola estaba en `docs/COORDINACION.md`, retirado en la limpieza final y conservado en el historial de git (por ejemplo, en la marca `v1.0-sin-login`). Los cambios posteriores al corte están en la sección 10. Cada afirmación indica su nivel de evidencia: N0 = prueba manual informada por el equipo; N1 = pruebas automáticas con resultado en texto; N2 = revisión por otra IA con veredicto por criterio.
 
 ## 1. Qué es
 
@@ -33,7 +33,7 @@ Visor de Texto es un lector y convertidor de documentos comunes para Android. Es
 - **Interfaz:** inicio con recientes, barras que se ocultan con un toque, temas Café, Claro, Oscuro, Negro y Sistema; fuentes, incluida Atkinson Hyperlegible (OFL-1.1); tamaño de letra e interlineado; lectura biónica.
 
 ### 2.3 Requerimientos funcionales y evidencia
-El nombre de cada RF se resume a partir del código y de `docs/COORDINACION.md`; la tabla original de requerimientos no está en el repositorio.
+El nombre de cada RF se resume a partir del código y de la bitácora de coordinación (en el historial de git); la tabla original de requerimientos no está en el repositorio.
 
 | RF | Función | Grupo | Evidencia |
 |---|---|---|---|
@@ -67,7 +67,7 @@ El nombre de cada RF se resume a partir del código y de `docs/COORDINACION.md`;
   | `ui/` | 26 | 4 413 | Pantallas y componentes Compose |
   | raíz | 10 | 4 630 | `MainActivity` y ViewModels |
   | **Total** | **116** | **23 923** | |
-- **Modelo intermedio de bloques** (K-03, `docs/K-03.md`): todos los lectores de documentos producen la misma lista de bloques. Una sola vista y unos mismos escritores (TXT, MD, PDF) sirven para todos los formatos.
+- **Modelo intermedio de bloques** (K-03): todos los lectores de documentos producen la misma lista de bloques. Una sola vista y unos mismos escritores (TXT, MD, PDF) sirven para todos los formatos.
 - **Escrituras:** todas pasan por `DestinoSaf.abrirSalidaSegura`. Esa función compara el archivo físico de destino con el de origen (`st_dev`/`st_ino`) antes de escribir, para no sobrescribir el original aunque el usuario lo elija como destino.
 
 ## 4. Reducción de riesgo
@@ -119,7 +119,7 @@ Las decisiones de alcance, las aprobaciones de dependencias y la aceptación fin
 - **Formatos:**
   - PDF solo se ve (no se extrae texto; requeriría una librería no aprobada).
   - DOCX y ODT a PDF no conservan la fidelidad visual.
-  - Sin imágenes ni estilos de DOCX, sin colores de sintaxis; "Extraer todo" del ZIP queda recortado.
+  - Sin estilos de DOCX (las imágenes se agregaron en K-54, sección 10), sin colores de sintaxis; "Extraer todo" del ZIP queda recortado.
   - No se admiten 7z ni RAR.
 - **Vista de página HTML:**
   - no aplica el tema oscuro ni las fuentes de la app;
@@ -148,3 +148,20 @@ $env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
 ```
 - **Resultados de las unitarias:** `app\build\test-results\testDebugUnitTest\*.xml`.
 - **APK de depuración:** `app\build\outputs\apk\debug\app-debug.apk`.
+
+## 10. Cambios después del corte (20-12-2026, K-51 a K-56)
+Las secciones 1 a 9 describen main en `5987e77`. Después se fusionaron estas tarjetas, cada una con revisión N2 de otra IA y correcciones aplicadas antes del PR:
+
+| Tarjeta | PR | Cambio |
+|---|---|---|
+| K-51, K-52 | #53, #54 | Pantalla "Acerca de" y pulido visual (ayuda compacta, glifos, animaciones) |
+| K-53 | #55 | Ícono y logo hechos con las ilustraciones del equipo; el logo cambia con el tema |
+| K-54 | #56 | Imágenes incrustadas de DOCX visibles (PNG, JPEG, GIF, BMP, WebP), con topes de tamaño; las imágenes externas nunca se cargan |
+| K-55 | #57 | Lectura de EPUB 2 y 3 sin DRM, con imágenes internas; conversión a TXT y MD |
+| K-56 | #58 | Bloqueo local opcional y apagado por defecto: PIN propio (hash PBKDF2 con sal), huella en Android 9 o superior, base SQLite del sistema con registro de accesos |
+
+- **Versiones:** la marca `v1.0-sin-login` apunta a main con K-55 (sin bloqueo). main incluye K-56.
+- **Permisos:** K-56 agrega `USE_BIOMETRIC` (permiso normal, sin diálogo, solo para la huella). La app sigue sin `INTERNET` y sin permisos de almacenamiento.
+- **Pruebas sobre K-56 (N1, corridas del coordinador):** unitarias 1119 en total = 1108 ejecutadas + 11 saltadas, 0 fallos; instrumentadas 169 en el emulador, 0 fallos.
+- **Prueba manual (N0, 20-12):** imágenes de DOCX y EPUB vistas en el emulador, incluidos informes propios del equipo con imágenes.
+- **Límites nuevos:** el bloqueo no cifra los archivos; con root, un PIN de 4 a 8 dígitos puede adivinarse por fuerza bruta; olvidar el PIN obliga a borrar los datos de la app. DOCX a PDF, ODT y PPTX siguen sin imágenes; EPUB sin paginación, índice navegable ni estilos.

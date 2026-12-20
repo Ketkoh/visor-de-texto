@@ -4,7 +4,7 @@ package io.github.cake.visordetexto.ui
  * K-48 / K-52: textos de los botones de información. Sin Android ni Compose, para probarlos con JUnit local.
  * Cada tema tiene un título, una frase corta, los límites conocidos en frases breves (se muestran destacados,
  * para que se vean aunque no se lea el resto) y un detalle formal que se despliega a pedido.
- * Los límites salen de docs/COORDINACION.md. La seguridad se describe siempre como reducción de riesgo.
+ * La seguridad se describe siempre como reducción de riesgo.
  */
 
 /** Temas que tienen un botón de información. */
