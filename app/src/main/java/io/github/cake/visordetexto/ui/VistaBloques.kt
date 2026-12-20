@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import io.github.cake.visordetexto.core.documento.DatosImagen
+import io.github.cake.visordetexto.core.documento.muestreoParaImagen
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
@@ -239,16 +241,20 @@ private sealed interface EstadoImagen {
 /** Lado mayor máximo, en píxeles, del bitmap decodificado. */
 private const val LADO_MAXIMO_DECODIFICADO = 2048
 
-/** Clave de caché por identidad del objeto: evita recorrer los bytes para comparar. */
-private class ClaveImagen(val datos: DatosImagen) {
-    override fun equals(other: Any?): Boolean = other is ClaveImagen && other.datos === datos
-    override fun hashCode(): Int = System.identityHashCode(datos)
+/**
+ * Caché pequeña de bitmaps para no decodificar de nuevo al volver a una imagen en el scroll.
+ * La clave es el id numérico de [DatosImagen]: no referencia los bytes, así que la caché solo retiene
+ * bitmaps (acotados por capacidad) y nunca los bytes de documentos ya cerrados.
+ * Capacidad: el menor entre 32 MiB y 1/8 de la memoria máxima de la app.
+ */
+private val cacheImagenes = object : LruCache<Long, Bitmap>(
+    minOf(32L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8).toInt().coerceAtLeast(1),
+) {
+    override fun sizeOf(key: Long, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
 }
 
-/** Caché pequeña (32 MiB de bitmaps) para no decodificar de nuevo al volver a una imagen en el scroll. */
-private val cacheImagenes = object : LruCache<ClaveImagen, ImageBitmap>(32 * 1024 * 1024) {
-    override fun sizeOf(key: ClaveImagen, value: ImageBitmap): Int = (value.width * value.height * 4).coerceAtLeast(1)
-}
+/** Como mucho dos decodificaciones a la vez, para no saturar memoria ni CPU al hacer scroll rápido. */
+private val permisosDecodificacion = Semaphore(2)
 
 /**
  * Decodifica [bytes] con inSampleSize (potencia de 2) para que el lado mayor quede en
@@ -259,9 +265,7 @@ private fun decodificarImagen(bytes: ByteArray): Bitmap? {
     try {
         val medidas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, medidas)
-        if (medidas.outWidth <= 0 || medidas.outHeight <= 0) return null
-        var muestreo = 1
-        while (maxOf(medidas.outWidth, medidas.outHeight) / muestreo > LADO_MAXIMO_DECODIFICADO) muestreo *= 2
+        val muestreo = muestreoParaImagen(medidas.outWidth, medidas.outHeight, LADO_MAXIMO_DECODIFICADO) ?: return null
         val opciones = BitmapFactory.Options().apply { inSampleSize = muestreo }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)
     } catch (e: Exception) {
@@ -283,18 +287,18 @@ private fun ImagenVista(bloque: Imagen, e: EstiloLectura) {
         return
     }
     val estado by produceState<EstadoImagen>(EstadoImagen.Cargando, datos) {
-        val clave = ClaveImagen(datos)
-        val guardada = cacheImagenes.get(clave)
+        val guardada = cacheImagenes.get(datos.id)
         value = if (guardada != null) {
-            EstadoImagen.Listo(guardada)
+            EstadoImagen.Listo(guardada.asImageBitmap())
         } else {
-            val bitmap = withContext(Dispatchers.Default) { decodificarImagen(datos.bytes) }
+            val bitmap = withContext(Dispatchers.Default) {
+                permisosDecodificacion.withPermit { decodificarImagen(datos.bytes) }
+            }
             if (bitmap == null) {
                 EstadoImagen.Fallo
             } else {
-                val imagen = bitmap.asImageBitmap()
-                cacheImagenes.put(clave, imagen)
-                EstadoImagen.Listo(imagen)
+                cacheImagenes.put(datos.id, bitmap)
+                EstadoImagen.Listo(bitmap.asImageBitmap())
             }
         }
     }

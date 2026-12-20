@@ -174,6 +174,43 @@ class K54DetectorImagenTest {
     }
 
     @Test
+    fun K54_detector_bmpConAltoIntMinValue_devuelveNull() {
+        assertNull(datos(ImagenesK54.bmp(30, Int.MIN_VALUE)))
+    }
+
+    @Test
+    fun K54_detector_jpegConSegmentoDeLargoInvalido_devuelveNullSinExcepcion() {
+        val soi = byteArrayOf(0xFF.toByte(), 0xD8.toByte())
+        val largoUno = soi + byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0, 1, 0, 0, 0, 0)
+        assertNull(datos(largoUno))
+        val largoCero = soi + byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0, 0, 0, 0, 0, 0)
+        assertNull(datos(largoCero))
+        val excede = soi + byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0xFF.toByte(), 0xFF.toByte(), 1, 2, 3, 4)
+        assertNull(datos(excede))
+        val sofExcede = soi + byteArrayOf(0xFF.toByte(), 0xC0.toByte(), 0x7F, 0xFF.toByte(), 8, 0, 5, 0, 5)
+        assertNull(datos(sofExcede))
+    }
+
+    @Test
+    fun K54_muestreoParaImagen_potenciaDeDosYRechazos() {
+        assertEquals(1, muestreoParaImagen(2048, 100, 2048))
+        assertEquals(2, muestreoParaImagen(4000, 100, 2048))
+        assertEquals(4, muestreoParaImagen(8000, 3000, 2048))
+        assertNull(muestreoParaImagen(0, 10, 2048))
+        assertNull(muestreoParaImagen(10, -1, 2048))
+        assertNull(muestreoParaImagen(10_001, 10, 2048))
+        assertNull(muestreoParaImagen(9_000, 9_000, 2048))
+    }
+
+    @Test
+    fun K54_datosImagen_idsDistintosYNoEntranEnLaIgualdad() {
+        val a = DatosImagen(byteArrayOf(1), TipoImagen.PNG, 1, 1)
+        val b = DatosImagen(byteArrayOf(1), TipoImagen.PNG, 1, 1)
+        assertEquals(a, b)
+        assertNotEquals(a.id, b.id)
+    }
+
+    @Test
     fun K54_datosImagen_igualdadPorContenidoYTopes() {
         val a = DatosImagen(byteArrayOf(1, 2, 3), TipoImagen.PNG, 1, 1)
         val b = DatosImagen(byteArrayOf(1, 2, 3), TipoImagen.PNG, 1, 1)

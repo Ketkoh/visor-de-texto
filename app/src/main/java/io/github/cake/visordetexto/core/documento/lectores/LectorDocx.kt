@@ -89,7 +89,7 @@ class LectorDocx : LectorDocumento {
             avisos.add(Aviso(omitido, "Algunas imágenes no se muestran por su formato (por ejemplo EMF o WMF)"))
         }
         if (m.imagenesGrandes) {
-            avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "Algunas imágenes no se muestran por superar el tamaño máximo"))
+            avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "Algunas imágenes no se muestran por superar los límites de tamaño o cantidad"))
         }
         if (m.salida.truncado) {
             avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "El documento se cortó al alcanzar el máximo de bloques"))

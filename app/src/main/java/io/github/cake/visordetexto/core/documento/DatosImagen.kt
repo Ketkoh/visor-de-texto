@@ -20,6 +20,13 @@ const val MAX_PIXELES_IMAGEN: Long = 40_000_000L
  * @property alto alto en píxeles según la cabecera.
  */
 class DatosImagen(val bytes: ByteArray, val tipo: TipoImagen, val ancho: Int, val alto: Int) {
+    /** Id incremental de esta instancia; sirve de clave de caché sin referenciar los bytes. No entra en equals. */
+    val id: Long = SIGUIENTE_ID.incrementAndGet()
+
+    private companion object {
+        val SIGUIENTE_ID = java.util.concurrent.atomic.AtomicLong()
+    }
+
     /** `true` si ambos lados y el total de píxeles están dentro de los topes de la app. */
     fun dentroDeTopes(): Boolean =
         ancho in 1..MAX_LADO_IMAGEN_PX && alto in 1..MAX_LADO_IMAGEN_PX &&
@@ -40,6 +47,20 @@ class DatosImagen(val bytes: ByteArray, val tipo: TipoImagen, val ancho: Int, va
     }
 
     override fun toString(): String = "DatosImagen($tipo ${ancho}x$alto, ${bytes.size} bytes)"
+}
+
+/**
+ * Calcula el inSampleSize (potencia de 2) para que el lado mayor quede en [ladoMaximo] píxeles o menos.
+ * Devuelve `null` (rechazo) si las dimensiones medidas no son positivas o superan los topes
+ * [MAX_LADO_IMAGEN_PX] y [MAX_PIXELES_IMAGEN].
+ */
+fun muestreoParaImagen(ancho: Int, alto: Int, ladoMaximo: Int): Int? {
+    if (ancho <= 0 || alto <= 0) return null
+    if (ancho > MAX_LADO_IMAGEN_PX || alto > MAX_LADO_IMAGEN_PX) return null
+    if (ancho.toLong() * alto.toLong() > MAX_PIXELES_IMAGEN) return null
+    var muestreo = 1
+    while (maxOf(ancho, alto) / muestreo > ladoMaximo) muestreo *= 2
+    return muestreo
 }
 
 /**

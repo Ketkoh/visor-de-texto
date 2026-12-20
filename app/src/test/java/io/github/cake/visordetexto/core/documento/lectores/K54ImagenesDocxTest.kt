@@ -28,7 +28,7 @@ class K54ImagenesDocxTest {
 
     private val avisoExternas = "Se omitieron imágenes externas o vinculadas: la app no descarga nada"
     private val avisoFormato = "Algunas imágenes no se muestran por su formato (por ejemplo EMF o WMF)"
-    private val avisoTamano = "Algunas imágenes no se muestran por superar el tamaño máximo"
+    private val avisoTamano = "Algunas imágenes no se muestran por superar los límites de tamaño o cantidad"
 
     private fun rel(id: String, destino: String, externa: Boolean = false) =
         "<Relationship Id=\"$id\" Type=\"$tipoImg\" Target=\"$destino\"" +
@@ -254,6 +254,22 @@ class K54ImagenesDocxTest {
         val r = leer(b, Limites(maxBytesDescomprimidos = 2000))
         assertTrue(r is ResultadoLectura.Error)
         assertEquals(CodigoError.LIMITE_EXCEDIDO, (r as ResultadoLectura.Error).codigo)
+    }
+
+    @Test
+    fun K54_docx_targetCodificadoMayusculasOUrlSinTargetMode_noSeCarga() {
+        for (destino in listOf("%2e%2e/evil.png", "Word/Media/x.png", "http://ejemplo.invalid/x.png")) {
+            val b = docx(
+                parrafoImg("rId1") + p("fin"),
+                rels(rel("rId1", destino)),
+                "word/media/x.png" to png,
+                "Word/Media/x.png" to png,
+                "evil.png" to png,
+            )
+            val d = exito(leer(b))
+            assertNull("destino $destino", imagenes(d).single().datos)
+            assertTrue("destino $destino", detalles(d).contains(avisoFormato))
+        }
     }
 
     @Test
