@@ -86,6 +86,8 @@ fun PanelAjustesLectura(
     onAjustarCodigo: (Boolean) -> Unit = {},
     informacionDetallada: Boolean? = null,
     onInformacionDetallada: (Boolean) -> Unit = {},
+    // K-56: sección extra al final (en la app, "Bloqueo de la app"); con null no se muestra nada.
+    seccionExtra: (@Composable () -> Unit)? = null,
 ) {
     var ayuda by rememberSaveable { mutableStateOf<TemaAyuda?>(null) }
     ayuda?.let { t -> DialogoAyuda(TextosAyuda.de(t)) { ayuda = null } }
@@ -176,6 +178,16 @@ fun PanelAjustesLectura(
                             alPulsar = { ayuda = TemaAyuda.INFORMACION_DETALLADA },
                         )
                     }
+                }
+                if (seccionExtra != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .height(1.dp)
+                            .background(MaterialTheme.colorScheme.outline),
+                    )
+                    seccionExtra()
                 }
             }
         },
