@@ -1,6 +1,19 @@
 package io.github.cake.visordetexto.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import io.github.cake.visordetexto.core.documento.DatosImagen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -208,11 +221,101 @@ private fun BloqueVista(bloque: Bloque, e: EstiloLectura, nivelLista: Int) {
             val scroll = rememberScrollState()
             Column { for (t in remember(bloque) { trocearCodigo(bloque.texto) }) CodigoVista(t, scroll, e) }
         }
-        is Imagen -> TextoEstilado(
-            AnnotatedString(if (bloque.textoAlternativo.isNullOrBlank()) "[Imagen]" else "[Imagen: ${bloque.textoAlternativo}]"),
-            e,
-        )
+        is Imagen -> ImagenVista(bloque, e)
         Separador -> HorizontalDivider()
+    }
+}
+
+private fun marcadorImagen(bloque: Imagen): String =
+    if (bloque.textoAlternativo.isNullOrBlank()) "[Imagen]" else "[Imagen: ${bloque.textoAlternativo}]"
+
+/** Resultado de decodificar una imagen incrustada (K-54). */
+private sealed interface EstadoImagen {
+    data object Cargando : EstadoImagen
+    data object Fallo : EstadoImagen
+    class Listo(val bitmap: ImageBitmap) : EstadoImagen
+}
+
+/** Lado mayor máximo, en píxeles, del bitmap decodificado. */
+private const val LADO_MAXIMO_DECODIFICADO = 2048
+
+/** Clave de caché por identidad del objeto: evita recorrer los bytes para comparar. */
+private class ClaveImagen(val datos: DatosImagen) {
+    override fun equals(other: Any?): Boolean = other is ClaveImagen && other.datos === datos
+    override fun hashCode(): Int = System.identityHashCode(datos)
+}
+
+/** Caché pequeña (32 MiB de bitmaps) para no decodificar de nuevo al volver a una imagen en el scroll. */
+private val cacheImagenes = object : LruCache<ClaveImagen, ImageBitmap>(32 * 1024 * 1024) {
+    override fun sizeOf(key: ClaveImagen, value: ImageBitmap): Int = (value.width * value.height * 4).coerceAtLeast(1)
+}
+
+/**
+ * Decodifica [bytes] con inSampleSize (potencia de 2) para que el lado mayor quede en
+ * [LADO_MAXIMO_DECODIFICADO] píxeles o menos. Devuelve `null` si no se puede decodificar.
+ * Debe llamarse fuera del hilo principal.
+ */
+private fun decodificarImagen(bytes: ByteArray): Bitmap? {
+    try {
+        val medidas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, medidas)
+        if (medidas.outWidth <= 0 || medidas.outHeight <= 0) return null
+        var muestreo = 1
+        while (maxOf(medidas.outWidth, medidas.outHeight) / muestreo > LADO_MAXIMO_DECODIFICADO) muestreo *= 2
+        val opciones = BitmapFactory.Options().apply { inSampleSize = muestreo }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)
+    } catch (e: Exception) {
+        return null
+    } catch (e: OutOfMemoryError) {
+        return null
+    }
+}
+
+/**
+ * Imagen incrustada de un DOCX. Si no hay datos, o no se puede decodificar, se muestra el marcador de texto.
+ * La decodificación ocurre fuera del hilo principal y se guarda en una caché pequeña.
+ */
+@Composable
+private fun ImagenVista(bloque: Imagen, e: EstiloLectura) {
+    val datos = bloque.datos
+    if (datos == null) {
+        TextoEstilado(AnnotatedString(marcadorImagen(bloque)), e)
+        return
+    }
+    val estado by produceState<EstadoImagen>(EstadoImagen.Cargando, datos) {
+        val clave = ClaveImagen(datos)
+        val guardada = cacheImagenes.get(clave)
+        value = if (guardada != null) {
+            EstadoImagen.Listo(guardada)
+        } else {
+            val bitmap = withContext(Dispatchers.Default) { decodificarImagen(datos.bytes) }
+            if (bitmap == null) {
+                EstadoImagen.Fallo
+            } else {
+                val imagen = bitmap.asImageBitmap()
+                cacheImagenes.put(clave, imagen)
+                EstadoImagen.Listo(imagen)
+            }
+        }
+    }
+    when (val s = estado) {
+        EstadoImagen.Fallo -> TextoEstilado(AnnotatedString(marcadorImagen(bloque)), e)
+        else -> {
+            // Sin agrandar más allá del tamaño original en dp; con el ancho del contenedor como tope.
+            val anchoMaximo = with(LocalDensity.current) { datos.ancho.toDp() }
+            val proporcion = datos.ancho.toFloat() / datos.alto.toFloat()
+            val medidas = Modifier.widthIn(max = anchoMaximo).fillMaxWidth().aspectRatio(proporcion)
+            if (s is EstadoImagen.Listo) {
+                Image(
+                    bitmap = s.bitmap,
+                    contentDescription = bloque.textoAlternativo?.takeIf { it.isNotBlank() } ?: "Imagen sin descripción",
+                    modifier = medidas.testTag("imagen_docx"),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                Box(modifier = medidas)
+            }
+        }
     }
 }
 

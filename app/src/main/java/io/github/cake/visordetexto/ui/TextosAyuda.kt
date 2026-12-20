@@ -140,6 +140,7 @@ object TextosAyuda {
         limites = listOf(
             "No reproduce el diseño original.",
             "Los PDF no se pueden convertir.",
+            "Un DOCX muestra sus imágenes incrustadas (PNG, JPEG, GIF, BMP, WebP) con tope de tamaño; las externas no se cargan.",
             "Un documento que supera los límites de tamaño de la aplicación no se muestra con formato ni se convierte.",
         ),
     )

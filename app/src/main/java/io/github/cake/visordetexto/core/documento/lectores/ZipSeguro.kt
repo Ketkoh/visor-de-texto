@@ -107,6 +107,17 @@ internal class ZipSeguro(entrada: InputStream, private val limites: Limites) {
         return salida.toByteArray()
     }
 
+    /**
+     * Lectura acotada (K-54): guarda la entrada actual si mide como mucho [max] bytes y devuelve `null`
+     * si es mayor. En ambos casos consume toda la entrada, contando los bytes contra los límites globales
+     * (que siguen abortando), pero sin guardar más de [max] bytes.
+     */
+    fun leerAcotado(max: Long): ByteArray? {
+        val tope = max.coerceIn(0L, Int.MAX_VALUE.toLong() - 8).toInt()
+        val datos = leerPrefijo(tope)
+        return if (leidoActual > tope) null else datos
+    }
+
     /** Descarta el resto de la entrada actual contando los bytes descomprimidos. */
     fun descartar() {
         consumir(null)

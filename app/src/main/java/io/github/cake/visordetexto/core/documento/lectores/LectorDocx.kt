@@ -5,6 +5,8 @@ import io.github.cake.visordetexto.core.documento.Bloque
 import io.github.cake.visordetexto.core.documento.Celda
 import io.github.cake.visordetexto.core.documento.CodigoAviso
 import io.github.cake.visordetexto.core.documento.CodigoError
+import io.github.cake.visordetexto.core.documento.DatosImagen
+import io.github.cake.visordetexto.core.documento.DetectorImagen
 import io.github.cake.visordetexto.core.documento.Documento
 import io.github.cake.visordetexto.core.documento.ElementoLista
 import io.github.cake.visordetexto.core.documento.Encabezado
@@ -48,7 +50,7 @@ class LectorDocx : LectorDocumento {
             return ResultadoLectura.Error(CodigoError.CIFRADO, "El documento está cifrado o protegido con contraseña")
         }
 
-        val zip = ZipSeguro(atras, limites).leerSeleccion { it in NECESARIAS }
+        val zip = leerPaquete(ZipSeguro(atras, limites), limites)
         if (zip.nombres.isEmpty()) {
             return ResultadoLectura.Error(CodigoError.DANADO, "El archivo no es un ZIP válido")
         }
@@ -64,7 +66,7 @@ class LectorDocx : LectorDocumento {
         val core = ManejadorCore()
         zip.contenidos[CORE]?.let { XmlSeguro.analizar(it, core) }
 
-        val m = ManejadorDocumento(limites, estilos.nombres, numeracion, rels.destinos)
+        val m = ManejadorDocumento(limites, estilos.nombres, numeracion, rels.destinos, rels.imagenes, zip.medios, zip.descartados)
         XmlSeguro.analizar(xmlDocumento, m)
 
         val avisos = ArrayList<Aviso>()
@@ -80,6 +82,15 @@ class LectorDocx : LectorDocumento {
         if (m.tablaAnidada) {
             avisos.add(Aviso(CodigoAviso.ESTILO_SIMPLIFICADO, "Las tablas anidadas se aplanaron a texto"))
         }
+        if (m.imagenesExternas) {
+            avisos.add(Aviso(omitido, "Se omitieron imágenes externas o vinculadas: la app no descarga nada"))
+        }
+        if (m.imagenesNoSoportadas) {
+            avisos.add(Aviso(omitido, "Algunas imágenes no se muestran por su formato (por ejemplo EMF o WMF)"))
+        }
+        if (m.imagenesGrandes) {
+            avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "Algunas imágenes no se muestran por superar el tamaño máximo"))
+        }
         if (m.salida.truncado) {
             avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "El documento se cortó al alcanzar el máximo de bloques"))
         }
@@ -92,7 +103,48 @@ class LectorDocx : LectorDocumento {
         )
     }
 
+    /**
+     * Una sola pasada por el ZIP: guarda las partes necesarias y las imágenes de "word/media/" que respetan
+     * los topes de [Limites]. Una imagen que los supera se descarta (se cuenta, no se guarda) sin abortar.
+     */
+    private fun leerPaquete(zs: ZipSeguro, limites: Limites): PaqueteDocx {
+        val contenidos = HashMap<String, ByteArray>()
+        val nombres = LinkedHashSet<String>()
+        val medios = HashMap<String, ByteArray>()
+        val descartados = HashSet<String>()
+        var totalImagenes = 0L
+        while (true) {
+            val nombre = zs.siguiente() ?: break
+            nombres.add(nombre)
+            if (nombre in NECESARIAS) {
+                if (nombre !in contenidos) contenidos[nombre] = zs.leer()
+            } else if (nombre.startsWith(MEDIOS) && !nombre.endsWith("/") && nombre !in medios && nombre !in descartados) {
+                val restante = limites.maxBytesImagenesTotal - totalImagenes
+                if (medios.size >= limites.maxImagenes || restante <= 0) {
+                    descartados.add(nombre)
+                    continue
+                }
+                val datos = zs.leerAcotado(minOf(limites.maxBytesImagen, restante))
+                if (datos == null) {
+                    descartados.add(nombre)
+                } else {
+                    medios[nombre] = datos
+                    totalImagenes += datos.size
+                }
+            }
+        }
+        return PaqueteDocx(contenidos, nombres, medios, descartados)
+    }
+
+    private class PaqueteDocx(
+        val contenidos: Map<String, ByteArray>,
+        val nombres: Set<String>,
+        val medios: Map<String, ByteArray>,
+        val descartados: Set<String>,
+    )
+
     private companion object {
+        const val MEDIOS = "word/media/"
         val FIRMA_OLE = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte())
         const val DOCUMENTO = "word/document.xml"
         const val ESTILOS = "word/styles.xml"
@@ -166,9 +218,40 @@ private class ManejadorNumeracion : DefaultHandler() {
     }
 }
 
-/** Destinos de hipervínculos por id de relación. */
+/**
+ * Relación de tipo imagen (K-54).
+ *
+ * @property externa `true` si TargetMode es External: nunca se carga.
+ * @property ruta ruta normalizada dentro del paquete, o `null` si es externa o si escapa de la raíz.
+ */
+private class RelacionImagen(val externa: Boolean, val ruta: String?)
+
+/**
+ * Normaliza [destino] (relativo a "word/", o absoluto si empieza por "/") a una ruta del paquete.
+ * Devuelve `null` si sale de la raíz del paquete o es sospechosa (barra invertida, ":" o caracteres de control).
+ */
+internal fun rutaDentroDelPaquete(destino: String): String? {
+    if (destino.isBlank() || destino.any { it == '\\' || it == ':' || it.code < 0x20 }) return null
+    val partes = ArrayList<String>()
+    if (!destino.startsWith("/")) partes.add("word")
+    for (p in destino.split('/')) {
+        when (p) {
+            "", "." -> Unit
+            ".." -> {
+                if (partes.isEmpty()) return null
+                partes.removeAt(partes.lastIndex)
+            }
+            else -> partes.add(p)
+        }
+    }
+    if (partes.isEmpty() || partes.contains("..")) return null
+    return partes.joinToString("/")
+}
+
+/** Destinos de hipervínculos y relaciones de imagen por id de relación. */
 private class ManejadorRelaciones : DefaultHandler() {
     val destinos = HashMap<String, String>()
+    val imagenes = HashMap<String, RelacionImagen>()
 
     override fun startElement(uri: String?, localName: String?, qName: String?, a: Attributes) {
         if (XmlSeguro.local(localName, qName) != "Relationship") return
@@ -176,7 +259,19 @@ private class ManejadorRelaciones : DefaultHandler() {
         val id = XmlSeguro.atributo(a, "Id") ?: return
         val destino = XmlSeguro.atributo(a, "Target") ?: return
         if (tipo.endsWith("/hyperlink")) destinos[id] = destino
+        if (tipo.endsWith("/image")) {
+            val externa = XmlSeguro.atributo(a, "TargetMode").equals("External", ignoreCase = true)
+            imagenes[id] = RelacionImagen(externa, if (externa) null else rutaDentroDelPaquete(destino))
+        }
     }
+}
+
+/** Dibujo (w:drawing o w:pict) con la referencia a su imagen, si la tiene. */
+private class DibujoDocx {
+    var alt: String? = null
+    var titulo: String? = null
+    var relId: String? = null
+    var enlazada = false
 }
 
 /** Título y autor de docProps/core.xml. */
@@ -217,8 +312,15 @@ private class ManejadorDocumento(
     private val estilos: Map<String, String>,
     private val numeracion: ManejadorNumeracion,
     private val destinos: Map<String, String>,
+    private val relacionesImagen: Map<String, RelacionImagen>,
+    private val medios: Map<String, ByteArray>,
+    private val descartados: Set<String>,
 ) : DefaultHandler() {
     val salida = SalidaBloques(limites.maxBloques)
+    var imagenesExternas = false
+    var imagenesNoSoportadas = false
+    var imagenesGrandes = false
+    private val deteccion = HashMap<String, DatosImagen?>()
     var notas = false
     var comentarios = false
     var encabezados = false
@@ -235,7 +337,7 @@ private class ManejadorDocumento(
     private var numId: String? = null
     private var nivelLista = 0
     private var tramos = ConstructorTramos()
-    private var imagenes = ArrayList<AltImagen>()
+    private var imagenes = ArrayList<DibujoDocx>()
     private var enPPr = 0
 
     // Tramo (w:r) actual.
@@ -246,7 +348,7 @@ private class ManejadorDocumento(
     private var enT = false
     private val textoRun = StringBuilder()
     private var enlace: String? = null
-    private var dibujo: AltImagen? = null
+    private var dibujo: DibujoDocx? = null
 
     // Tablas.
     private var tablaProf = 0
@@ -254,7 +356,7 @@ private class ManejadorDocumento(
     private var fila = ArrayList<Celda>()
     private var celda = ArrayList<List<Tramo>>()
     private var primeraEsEncabezado = false
-    private val imagenesTabla = ArrayList<AltImagen>()
+    private val imagenesTabla = ArrayList<DibujoDocx>()
 
     // Listas abiertas (la última es la más profunda).
     private val pila = ArrayList<NivelLista>()
@@ -299,10 +401,22 @@ private class ManejadorDocumento(
                 enlace = XmlSeguro.atributoNs(a, NS_R, "id")?.let { destinos[it] }
             }
             "drawing", "pict" -> if (enParrafo) {
-                dibujo = AltImagen().also { imagenes.add(it) }
+                dibujo = DibujoDocx().also { imagenes.add(it) }
             }
             "docPr" -> dibujo?.let { d ->
                 if (d.alt == null) d.alt = XmlSeguro.atributo(a, "descr")?.takeIf { it.isNotBlank() }
+            }
+            "blip" -> dibujo?.let { d ->
+                // Con r:link se trata como vinculada aunque traiga también r:embed (reducción de riesgo).
+                if (XmlSeguro.atributoNs(a, NS_R, "link") != null) d.enlazada = true
+                val incrustada = XmlSeguro.atributoNs(a, NS_R, "embed")
+                if (incrustada != null && d.relId == null) d.relId = incrustada
+            }
+            "imagedata" -> dibujo?.let { d ->
+                if (XmlSeguro.atributoNs(a, NS_R, "href") != null) d.enlazada = true
+                val id = XmlSeguro.atributoNs(a, NS_R, "id")
+                if (id != null && d.relId == null) d.relId = id
+                if (d.titulo == null) d.titulo = XmlSeguro.atributo(a, "title")?.takeIf { it.isNotBlank() }
             }
             "tbl" -> {
                 tablaProf++
@@ -350,7 +464,7 @@ private class ManejadorDocumento(
             "tbl" -> {
                 if (tablaProf == 1) {
                     if (filas.isNotEmpty()) salida.agregar(Tabla(filas, primeraEsEncabezado))
-                    imagenesTabla.forEach { salida.agregar(Imagen(it.alt)) }
+                    imagenesTabla.forEach { salida.agregar(crearImagen(it)) }
                     imagenesTabla.clear()
                 }
                 tablaProf--
@@ -398,13 +512,60 @@ private class ManejadorDocumento(
             if (vacio && imagenes.isEmpty()) return
             val bloques = ArrayList<Bloque>()
             if (!vacio) bloques.add(Parrafo(ts))
-            imagenes.forEach { bloques.add(Imagen(it.alt)) }
+            imagenes.forEach { bloques.add(crearImagen(it)) }
             agregarElemento(numeracion.ordenada(numId!!, nivelLista), nivelLista, bloques)
             return
         }
         cerrarListas()
         if (!vacio) salida.agregar(if (nivel != null) Encabezado(nivel, ts) else Parrafo(ts))
-        imagenes.forEach { salida.agregar(Imagen(it.alt)) }
+        imagenes.forEach { salida.agregar(crearImagen(it)) }
+    }
+
+    /** Construye el bloque de [d]: con datos si la imagen es incrustada, válida y está dentro de los topes. */
+    private fun crearImagen(d: DibujoDocx): Imagen {
+        val alt = d.alt ?: d.titulo
+        if (d.enlazada) {
+            imagenesExternas = true
+            return Imagen(alt)
+        }
+        val id = d.relId ?: return Imagen(alt)
+        val rel = relacionesImagen[id]
+        if (rel == null) {
+            imagenesNoSoportadas = true
+            return Imagen(alt)
+        }
+        if (rel.externa) {
+            imagenesExternas = true
+            return Imagen(alt)
+        }
+        // Solo se leen imágenes de word/media/; cualquier otra ruta se trata como no soportada.
+        val ruta = rel.ruta
+        if (ruta == null || !ruta.startsWith("word/media/")) {
+            imagenesNoSoportadas = true
+            return Imagen(alt)
+        }
+        if (ruta in descartados) {
+            imagenesGrandes = true
+            return Imagen(alt)
+        }
+        val bytes = medios[ruta]
+        if (bytes == null) {
+            imagenesNoSoportadas = true
+            return Imagen(alt)
+        }
+        if (ruta !in deteccion) deteccion[ruta] = DetectorImagen.detectar(bytes)
+        val datos = deteccion[ruta]
+        return when {
+            datos == null -> {
+                imagenesNoSoportadas = true
+                Imagen(alt)
+            }
+            !datos.dentroDeTopes() -> {
+                imagenesGrandes = true
+                Imagen(alt)
+            }
+            else -> Imagen(alt, datos)
+        }
     }
 
     /** Nivel de encabezado (1 a 6) del párrafo actual, o `null` si no es encabezado. */
