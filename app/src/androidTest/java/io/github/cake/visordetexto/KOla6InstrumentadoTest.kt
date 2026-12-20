@@ -36,6 +36,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.cake.visordetexto.android.CacheZip
+import io.github.cake.visordetexto.core.MENSAJE_FILE_RECHAZADO
 import io.github.cake.visordetexto.android.RepositorioRecientes
 import io.github.cake.visordetexto.android.ResultadoCache
 import io.github.cake.visordetexto.core.zip.ResultadoIndice
@@ -61,7 +62,8 @@ import java.util.zip.ZipOutputStream
  * K-ola6: la app completa (MainActivity con sus ViewModels) abriendo un ZIP y un HTML generados en la prueba.
  * Explorador (migas, Atrás, observaciones, "Ver como tabla", filtro), apertura de un archivo interno y vuelta,
  * ZIP anidado, errores de extracción, limpieza de la caché, copia exacta, selector Texto/Página y diálogo de
- * enlaces. Nada pasa por el selector del sistema: el ZIP llega por ACTION_VIEW con un file:// propio.
+ * enlaces. Nada pasa por el selector del sistema: el ZIP se abre con la apertura interna
+ * ([MainActivity.abrirParaPrueba]). Además, un VIEW externo con file:// se rechaza sin mostrar el archivo.
  */
 @RunWith(AndroidJUnit4::class)
 class KOla6InstrumentadoTest {
@@ -138,11 +140,13 @@ class KOla6InstrumentadoTest {
         return f
     }
 
+    /**
+     * Abre [archivo] con la apertura interna de la app (ronda 2: un VIEW con file:// se rechaza). Es lo mismo
+     * que hace el selector del sistema, pero sin automatizar su interfaz.
+     */
     private fun lanzar(archivo: File) {
-        val intent = Intent(contexto, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .setDataAndType(Uri.fromFile(archivo), "application/zip")
-        escenario = ActivityScenario.launch(intent)
+        escenario = ActivityScenario.launch(MainActivity::class.java)
+        escenario!!.onActivity { it.abrirParaPrueba(Uri.fromFile(archivo), archivo.name) }
     }
 
     private fun esperar(matcher: SemanticsMatcher, ms: Long = 20_000) {
@@ -168,7 +172,7 @@ class KOla6InstrumentadoTest {
 
     private fun abrirExplorador(conGrande: Boolean = false) {
         lanzar(zipDePrueba(conGrande))
-        esperar(carpetaActual("kola6.zip"))
+        esperar(carpetaActual("raíz de kola6.zip"))
         esperar(hasContentDescription("Carpeta datos, 2 elementos"))
     }
 
@@ -176,13 +180,71 @@ class KOla6InstrumentadoTest {
         regla.onNodeWithTag("archivo_$nombre").performClick()
     }
 
+    // ---- Ronda 2 (P1): file:// externos rechazados ----
+
+    private fun intentFile(archivo: File, accion: String): Intent {
+        val i = Intent(contexto, MainActivity::class.java).setAction(accion)
+        return if (accion == Intent.ACTION_VIEW) {
+            i.setDataAndType(Uri.fromFile(archivo), "text/plain")
+        } else {
+            i.setType("text/plain").putExtra(Intent.EXTRA_STREAM, Uri.fromFile(archivo))
+        }
+    }
+
+    @Test
+    fun KOla6_android_viewConFileAPrivadosSeRechazaSinMostrarlo() {
+        val secreto = File(contexto.filesDir, "kola6_secreto.txt").apply { writeText("CONTENIDO PRIVADO KOLA6") }
+        try {
+            escenario = ActivityScenario.launch(intentFile(secreto, Intent.ACTION_VIEW))
+            esperar(hasText(MENSAJE_FILE_RECHAZADO))
+            regla.onNodeWithText("Abrir archivo").assertExists()
+            assertEquals(0, regla.onAllNodes(hasText("CONTENIDO PRIVADO", substring = true)).fetchSemanticsNodes().size)
+            escenario?.close()
+
+            // Lo mismo por SEND con EXTRA_STREAM.
+            escenario = ActivityScenario.launch(intentFile(secreto, Intent.ACTION_SEND))
+            esperar(hasText(MENSAJE_FILE_RECHAZADO))
+            assertEquals(0, regla.onAllNodes(hasText("CONTENIDO PRIVADO", substring = true)).fetchSemanticsNodes().size)
+        } finally {
+            secreto.delete()
+        }
+    }
+
+    @Test
+    fun KOla6_android_fileConLaAppAbiertaNoCambiaElArchivoMostrado() {
+        val secreto = File(contexto.filesDir, "kola6_secreto2.txt").apply { writeText("CONTENIDO PRIVADO KOLA6") }
+        try {
+            abrirExplorador()
+            // singleTask: con la app abierta, el intent llega por onNewIntent a la misma actividad.
+            var original: Intent? = null
+            escenario!!.onActivity { a ->
+                original = a.intent
+                InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(a, intentFile(secreto, Intent.ACTION_VIEW))
+                // ActivityScenario reconoce su actividad por el Intent con que la lanzó: se restaura para cerrarla.
+                a.intent = original
+            }
+            esperar(hasText(MENSAJE_FILE_RECHAZADO))
+            regla.onNodeWithTag("nombre_archivo").assertTextEquals("kola6.zip")
+            regla.onNode(carpetaActual("raíz de kola6.zip")).assertExists()
+            assertEquals(0, regla.onAllNodes(hasText("CONTENIDO PRIVADO", substring = true)).fetchSemanticsNodes().size)
+        } finally {
+            secreto.delete()
+        }
+    }
+
     // ---- A1: explorador ----
 
     @Test
     fun KOla6_android_exploradorNavegaConMigasYAtrasYMuestraAdvertencias() {
         abrirExplorador()
-        // Resumen, observaciones y el grupo de rutas no seguras.
+        // Resumen de todo el ZIP (con carpetas deducidas: datos y datos/fotos), observaciones y rutas no seguras.
         regla.onNodeWithTag("resumen_zip").assertIsDisplayed()
+        regla.onNodeWithText("Todo el ZIP: 8 archivos, 2 carpetas.", substring = true).assertIsDisplayed()
+        regla.onNodeWithText("Observaciones del ZIP (", substring = true).assertIsDisplayed()
+        assertEquals(0, regla.onAllNodes(hasText("Se simplificó parte del contenido", substring = true)).fetchSemanticsNodes().size)
+        // La miga raíz dice "Raíz" (el nombre del ZIP ya está en la barra superior).
+        regla.onNodeWithText("Raíz").assertIsDisplayed()
+        regla.onNodeWithTag("nombre_archivo").assertTextEquals("kola6.zip")
         regla.onNodeWithContentDescription("Carpeta Rutas no seguras, 1 elemento, advertencia").assertExists()
         regla.onNodeWithTag("observaciones_factura.pdf.exe", useUnmergedTree = true)
             .assertTextEquals("Observaciones: doble extensión ejecutable")
@@ -200,15 +262,15 @@ class KOla6InstrumentadoTest {
         esperar(carpetaActual("datos"))
         regla.onNodeWithContentDescription("Carpeta fotos, 1 elemento").performClick()
         esperar(carpetaActual("fotos"))
-        regla.onNodeWithContentDescription("Ir a kola6.zip").performClick()
-        esperar(carpetaActual("kola6.zip"))
+        regla.onNodeWithContentDescription("Ir a la raíz de kola6.zip").performClick()
+        esperar(carpetaActual("raíz de kola6.zip"))
 
         // Rutas no seguras: grupo navegable con el nombre completo.
         regla.onNodeWithContentDescription("Carpeta Rutas no seguras, 1 elemento, advertencia").performClick()
         esperar(carpetaActual("Rutas no seguras"))
         regla.onNodeWithTag("archivo_../fuera.txt").assertExists()
         Espresso.pressBack()
-        esperar(carpetaActual("kola6.zip"))
+        esperar(carpetaActual("raíz de kola6.zip"))
 
         // Buscar filtra la carpeta actual; Atrás cierra el filtro.
         regla.onNodeWithContentDescription("Buscar en el archivo").performClick()
@@ -233,7 +295,7 @@ class KOla6InstrumentadoTest {
         esperar(hasTestTag("vista_bloques"))
         regla.onNodeWithText("Contenido del archivo ZIP").assertExists()
         regla.onNodeWithTag("ver_como_explorador").performClick()
-        esperar(carpetaActual("kola6.zip"))
+        esperar(carpetaActual("raíz de kola6.zip"))
 
         // En la raíz, Atrás hace lo de siempre: vuelve al inicio.
         Espresso.pressBack()
@@ -280,7 +342,7 @@ class KOla6InstrumentadoTest {
 
         // Al volver al inicio se cierra el ZIP y la caché se limpia (en segundo plano).
         Espresso.pressBack()
-        esperar(carpetaActual("kola6.zip"))
+        esperar(carpetaActual("raíz de kola6.zip"))
         Espresso.pressBack()
         esperar(hasText("Abrir archivo"))
         assertTrue("la caché no se limpió al cerrar el ZIP", esperarCondicion { cacheZip.listFiles().isNullOrEmpty() })
@@ -290,14 +352,14 @@ class KOla6InstrumentadoTest {
     fun KOla6_android_zipAnidadoSeListaYSusArchivosDanElMotivoDeNivel() {
         abrirExplorador()
         tocarArchivo("interno.zip")
-        esperar(carpetaActual("interno.zip"))
+        esperar(carpetaActual("raíz de interno.zip"))
         regla.onNodeWithTag("nombre_archivo").assertTextEquals("interno.zip · en kola6.zip")
         tocarArchivo("secreto.txt")
         esperar(hasText(CacheZip.MOTIVO_ANIDADO))
         // Sigue en el explorador del ZIP anidado; Atrás vuelve al ZIP padre.
         regla.onNodeWithTag("explorador_zip").assertExists()
         Espresso.pressBack()
-        esperar(carpetaActual("kola6.zip"))
+        esperar(carpetaActual("raíz de kola6.zip"))
         regla.onNodeWithTag("nombre_archivo").assertTextEquals("kola6.zip")
     }
 

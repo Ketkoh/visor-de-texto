@@ -78,13 +78,21 @@ class KOla6InterfazTest {
     }
 
     @Test
-    fun KOla6_resumenIgualAlDeLaTablaClasica() {
-        val bytes = zipBytes("a/" to ByteArray(0), "a/b.txt" to "hola".toByteArray(), "c.txt" to ByteArray(3000))
+    fun KOla6_resumenDeTodoElZipCuentaCarpetasDeducidas() {
+        // "a/" es carpeta explícita; "x/y/" se deducen de "x/y/z.txt"; "../fuera.txt" no aporta carpetas.
+        val bytes = zipBytes(
+            "a/" to ByteArray(0), "a/b.txt" to "hola".toByteArray(), "c.txt" to ByteArray(3000),
+            "x/y/z.txt" to "z".toByteArray(), "../fuera.txt" to "f".toByteArray(),
+        )
         val indice = leerIndiceZip(ByteArrayInputStream(bytes)) as ResultadoIndice.Exito
         val doc = (LectorZip().leer(ByteArrayInputStream(bytes), Limites()) as ResultadoLectura.Exito).documento
         val parrafo = doc.bloques.filterIsInstance<Parrafo>().first().tramos.joinToString("") { it.texto }
-        assertEquals(parrafo, resumenZip(indice.entradas))
-        assertTrue(resumenZip(indice.entradas).startsWith("2 archivos, 1 carpetas."))
+        val resumen = resumenZip(indice.entradas)
+        assertTrue(resumen, resumen.startsWith("Todo el ZIP: 4 archivos, 3 carpetas. "))
+        // Los tamaños coinciden con los de la tabla clásica (que solo cuenta las carpetas explícitas).
+        assertEquals(parrafo.substringAfter(". "), resumen.substringAfter(". "))
+        val uno = leerIndiceZip(ByteArrayInputStream(zipBytes("d/e.txt" to "e".toByteArray()))) as ResultadoIndice.Exito
+        assertTrue(resumenZip(uno.entradas).startsWith("Todo el ZIP: 1 archivo, 1 carpeta. "))
     }
 
     @Test

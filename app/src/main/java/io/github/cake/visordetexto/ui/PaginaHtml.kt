@@ -16,9 +16,14 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /*
@@ -30,9 +35,20 @@ import androidx.compose.ui.unit.dp
  * diseño original en el WebView aislado de K-50.
  */
 @Composable
-fun SelectorVistaHtml(modo: ModoHtml, alCambiar: (ModoHtml) -> Unit, modifier: Modifier = Modifier) {
+fun SelectorVistaHtml(
+    modo: ModoHtml,
+    alCambiar: (ModoHtml) -> Unit,
+    modifier: Modifier = Modifier,
+    compacto: Boolean = false,
+) {
+    // Compacto (horizontal): menos margen y el ancho lo decide quien llama, para dejar sitio a la página.
+    val base = if (compacto) {
+        modifier.padding(start = 16.dp, end = 8.dp)
+    } else {
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    }
     SingleChoiceSegmentedButtonRow(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("selector_vista_html"),
+        modifier = base.testTag("selector_vista_html"),
     ) {
         val opciones = listOf(ModoHtml.TEXTO to "Texto", ModoHtml.PAGINA to "Página")
         opciones.forEachIndexed { i, (m, etiqueta) ->
@@ -51,12 +67,33 @@ const val TEXTO_PAGINA_SIN_AVISOS = "Vista sin JavaScript ni cargas externas."
 
 /** Aviso compacto de la vista de página con su "(i)" (tema [TemaAyuda.VISTA_PAGINA_HTML]). */
 @Composable
-fun AvisoVistaPagina(texto: String?, modifier: Modifier = Modifier) {
-    TextoConAyuda(
-        texto = texto ?: TEXTO_PAGINA_SIN_AVISOS,
-        tema = TemaAyuda.VISTA_PAGINA_HTML,
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("aviso_vista_pagina"),
-    )
+fun AvisoVistaPagina(texto: String?, modifier: Modifier = Modifier, unaLinea: Boolean = false) {
+    if (!unaLinea) {
+        TextoConAyuda(
+            texto = texto ?: TEXTO_PAGINA_SIN_AVISOS,
+            tema = TemaAyuda.VISTA_PAGINA_HTML,
+            modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("aviso_vista_pagina"),
+        )
+        return
+    }
+    // Horizontal: una sola línea (TalkBack lee el texto completo aunque se recorte) y el mismo "(i)".
+    var abierto by rememberSaveable { mutableStateOf(false) }
+    val ayuda = TextosAyuda.de(TemaAyuda.VISTA_PAGINA_HTML)
+    Row(
+        modifier = modifier.padding(end = 8.dp).testTag("aviso_vista_pagina"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            texto ?: TEXTO_PAGINA_SIN_AVISOS,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 4.dp),
+        )
+        BotonAyuda(etiqueta = ayuda.titulo, alPulsar = { abierto = true })
+    }
+    if (abierto) DialogoAyuda(ayuda) { abierto = false }
 }
 
 /**

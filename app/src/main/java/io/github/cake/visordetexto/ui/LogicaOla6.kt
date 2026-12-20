@@ -4,6 +4,7 @@ import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.html.AvisosHtmlPagina
 import io.github.cake.visordetexto.core.zip.ElementoCarpeta
 import io.github.cake.visordetexto.core.zip.EntradaZip
+import io.github.cake.visordetexto.core.zip.esRutaPeligrosaZip
 
 /*
  * K-ola6: lógica pura del explorador de ZIP y de la vista de página HTML (sin Compose ni Android),
@@ -40,21 +41,37 @@ fun descripcionElementoZip(e: ElementoCarpeta): String = when (e) {
     }
 }
 
+/** Texto visible de la miga raíz del explorador (el nombre del ZIP ya está en la barra superior). */
+const val TEXTO_MIGA_RAIZ: String = "Raíz"
+
+/** Encabezado de la franja de avisos del índice en el explorador: "Observaciones del ZIP (N)". */
+fun tituloObservacionesZip(n: Int): String = "Observaciones del ZIP ($n)"
+
 /**
- * Resumen del ZIP, con el mismo texto que la tabla clásica: "N archivos, M carpetas. Tamaño sin comprimir:
- * X. Tamaño comprimido: Y." Cuenta las entradas del índice (las carpetas deducidas de las rutas no cuentan).
+ * Resumen de todo el ZIP (no solo de la carpeta actual): "Todo el ZIP: N archivos, M carpetas. Tamaño sin
+ * comprimir: X. Tamaño comprimido: Y." Las carpetas cuentan tanto las entradas de carpeta como las deducidas
+ * de las rutas ("a/b/c.txt" aporta "a" y "a/b"), igual que en el explorador. Las rutas peligrosas no aportan
+ * carpetas (en el explorador van al grupo "Rutas no seguras").
  */
 fun resumenZip(entradas: List<EntradaZip>): String {
     var archivos = 0
-    var carpetas = 0
+    val carpetas = HashSet<String>()
     var sin = 0L
     var comp = 0L
     for (e in entradas) {
-        if (e.carpeta) carpetas++ else archivos++
+        if (!e.carpeta) archivos++
         sin = sumarSaturado(sin, e.sinComprimir.coerceAtLeast(0L))
         comp = sumarSaturado(comp, e.comprimido.coerceAtLeast(0L))
+        if (esRutaPeligrosaZip(e.nombre) || esRutaPeligrosaZip(e.nombre.replace('\\', '/')) || e.nombre.startsWith('\u0000')) {
+            continue
+        }
+        val partes = e.nombre.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }
+        val hasta = if (e.carpeta) partes.size else partes.size - 1
+        for (i in 1..hasta) carpetas.add(partes.subList(0, i).joinToString("/"))
     }
-    return "$archivos archivos, $carpetas carpetas. " +
+    val textoArchivos = if (archivos == 1) "1 archivo" else "$archivos archivos"
+    val textoCarpetas = if (carpetas.size == 1) "1 carpeta" else "${carpetas.size} carpetas"
+    return "Todo el ZIP: $textoArchivos, $textoCarpetas. " +
         "Tamaño sin comprimir: ${formatearTamano(sin)}. Tamaño comprimido: ${formatearTamano(comp)}."
 }
 

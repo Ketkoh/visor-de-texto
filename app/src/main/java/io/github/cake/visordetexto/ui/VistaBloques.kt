@@ -250,15 +250,19 @@ private fun CodigoVista(texto: String, scroll: ScrollState, e: EstiloLectura) {
     }
 }
 
-/** Franja discreta de avisos del documento; al pulsarla se despliega la lista. */
+/**
+ * Franja discreta de avisos del documento; al pulsarla se despliega la lista.
+ * K-ola6: [titulo] permite otro encabezado (el explorador de ZIP usa "Observaciones del ZIP (N)").
+ */
 @Composable
-fun FranjaAvisos(avisos: List<Aviso>, modifier: Modifier = Modifier) {
+fun FranjaAvisos(avisos: List<Aviso>, modifier: Modifier = Modifier, titulo: String? = null) {
     if (avisos.isEmpty()) return
     var abierta by rememberSaveable(avisos) { mutableStateOf(false) }
-    val titulo = "Se simplificó parte del contenido (${avisos.size} ${if (avisos.size == 1) "aviso" else "avisos"})"
+    val encabezado = titulo
+        ?: "Se simplificó parte del contenido (${avisos.size} ${if (avisos.size == 1) "aviso" else "avisos"})"
     Column(modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
         Text(
-            text = titulo,
+            text = encabezado,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier

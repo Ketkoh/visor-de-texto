@@ -166,8 +166,21 @@ class ExploradorZipViewModel(application: Application) : AndroidViewModel(applic
     @Volatile
     var informacionDetallada: Boolean = false
 
+    init {
+        // K-ola6 (ronda 2, P4): un ViewModel nuevo (inicio en frío, o la app recreada tras la muerte del
+        // proceso) aún no muestra ningún archivo extraído, y ningún otro lo hace (MainActivity es singleTask y
+        // el visor no restaura archivos tras la muerte del proceso): lo que haya en la caché son restos. Se borra
+        // en IO; las extracciones esperan a que termine.
+        lanzarLimpieza()
+    }
+
     fun mensajeMostrado() {
         _mensaje.value = null
+    }
+
+    /** Muestra [texto] en el Snackbar (también lo usa MainActivity para rechazos de intents externos). */
+    fun avisar(texto: String) {
+        _mensaje.value = texto
     }
 
     /** Al iniciar la app (savedInstanceState nulo): borra la caché en segundo plano. */
@@ -217,9 +230,7 @@ class ExploradorZipViewModel(application: Application) : AndroidViewModel(applic
                 }
                 else -> {
                     cerrar()
-                    // Un file:// no informa nombre: se usa el último segmento de la ruta.
-                    val visible = nombre ?: uri.takeIf { it.scheme == "file" }?.lastPathSegment ?: "archivo.zip"
-                    _pila.value = listOf(NivelZip(uri, visible, 0, contenedor = null))
+                    _pila.value = listOf(NivelZip(uri, nombre ?: "archivo.zip", 0, contenedor = null))
                     cargarIndice(uri)
                 }
             }
@@ -228,18 +239,11 @@ class ExploradorZipViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    /**
-     * Nombre que debe usar el visor para un file:// (el sistema no informa nombre en ese caso): el que tenía
-     * dentro del ZIP si salió de uno; si no, el último segmento de la ruta. Null para content:// (lo da el sistema).
-     */
+    /** Nombre que debe usar el visor para [uri]: el que tenía dentro del ZIP; null si no salió de un ZIP. */
     fun nombrePara(uri: Uri): String? {
         if (uri.scheme != "file") return null
         _extraido.value?.let { if (it.uri == uri) return it.nombreVisible }
-        _pila.value.lastOrNull { it.uri == uri }?.let { return it.nombre }
-        // Un archivo de la caché sin registro (por ejemplo, tras recrear el proceso) no muestra su nombre interno.
-        val carpetaCache = File(getApplication<Application>().cacheDir, CacheZip.NOMBRE_CARPETA).absolutePath
-        if ((uri.path ?: return null).startsWith(carpetaCache)) return null
-        return uri.lastPathSegment
+        return _pila.value.lastOrNull { it.uri == uri }?.nombre
     }
 
     private fun cargarIndice(uri: Uri) {

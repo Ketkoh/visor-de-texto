@@ -116,7 +116,8 @@ fun ExploradorZip(
 
 @Composable
 private fun Migas(nombreZip: String, ruta: String, alIrA: (String) -> Unit) {
-    val migas = remember(nombreZip, ruta) { listOf(MigaZip(nombreZip, "")) + migasDe(ruta) }
+    // La raíz se rotula "Raíz": el nombre del ZIP ya está en la barra superior. TalkBack sí lo nombra.
+    val migas = remember(ruta) { listOf(MigaZip(TEXTO_MIGA_RAIZ, "")) + migasDe(ruta) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -127,6 +128,7 @@ private fun Migas(nombreZip: String, ruta: String, alIrA: (String) -> Unit) {
     ) {
         migas.forEachIndexed { i, m ->
             val actual = i == migas.lastIndex
+            val nombreHablado = if (i == 0) "raíz de $nombreZip" else m.nombre
             if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics { })
             if (actual) {
                 Text(
@@ -136,13 +138,13 @@ private fun Migas(nombreZip: String, ruta: String, alIrA: (String) -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                         .semantics {
                             heading()
-                            contentDescription = "Carpeta actual: ${m.nombre}"
+                            contentDescription = "Carpeta actual: $nombreHablado"
                         },
                 )
             } else {
                 TextButton(
                     onClick = { alIrA(m.ruta) },
-                    modifier = Modifier.semantics { contentDescription = "Ir a ${m.nombre}" }.testTag("miga_$i"),
+                    modifier = Modifier.semantics { contentDescription = "Ir a " + if (i == 0) "la $nombreHablado" else m.nombre }.testTag("miga_$i"),
                 ) { Text(m.nombre, maxLines = 1) }
             }
         }
@@ -167,7 +169,7 @@ private fun ContenidoExplorador(
     val visibles = remember(elementos, filtro) { filtrarElementosZip(elementos, filtro) }
     val resumen = remember(indice) { resumenZip(indice.entradas) }
     Column(Modifier.fillMaxSize()) {
-        FranjaAvisos(indice.avisos)
+        FranjaAvisos(indice.avisos, titulo = tituloObservacionesZip(indice.avisos.size))
         if (filtroVisible) {
             OutlinedTextField(
                 value = filtro,

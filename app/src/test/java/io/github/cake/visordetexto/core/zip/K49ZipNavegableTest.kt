@@ -319,7 +319,7 @@ class K49ZipNavegableTest {
         assertEquals("ruta peligrosa", filas[3][4])
         assertEquals(listOf("d/", "-", "-"), filas[4].take(3))
         val avisos = doc.avisos.map { it.detalle }
-        assertEquals(listOf("ruta peligrosa: 1 entradas", "duplicado: 2 entradas"), avisos)
+        assertEquals(listOf("ruta peligrosa: 1 entrada", "duplicado: 2 entradas"), avisos)
         // El indice compartido da las mismas observaciones que la tabla.
         val ind = k49Indice(zip)
         assertEquals(ind.entradas.map { it.observaciones.joinToString(", ") }, filas.drop(1).map { it[4] })

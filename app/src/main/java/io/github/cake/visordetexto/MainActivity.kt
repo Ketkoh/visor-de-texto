@@ -169,7 +169,13 @@ import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import io.github.cake.visordetexto.core.documento.esArchivoDeCodigo
 import io.github.cake.visordetexto.core.documento.nombreSalida
 import io.github.cake.visordetexto.core.documento.opcionesConversion
-import io.github.cake.visordetexto.core.extraerUriDesdeIntent
+import io.github.cake.visordetexto.core.EntradaExterna
+import io.github.cake.visordetexto.core.MENSAJE_URI_EXTERNA_RECHAZADA
+import io.github.cake.visordetexto.core.evaluarEntradaExterna
+import android.content.ContentResolver
+import android.content.res.Configuration
+import androidx.annotation.VisibleForTesting
+import androidx.compose.ui.platform.LocalConfiguration
 import io.github.cake.visordetexto.core.formatearTamano
 import io.github.cake.visordetexto.core.limiteBionica
 import io.github.cake.visordetexto.core.rangosNegrita
@@ -262,6 +268,9 @@ class MainActivity : ComponentActivity() {
     /** K-ola6: origen de la apertura en curso (lo usa [abrirSinConfirmar] tras confirmar el editor). */
     private var origenEnCurso: OrigenApertura = OrigenApertura.EXTERNO
 
+    /** K-ola6 (ronda 2): nombre visible forzado de la apertura en curso (solo lo usa [abrirParaPrueba]). */
+    private var nombreEnCurso: String? = null
+
     /**
      * K-44: punto único de apertura (selector, recientes e intents). El enrutador decide si el archivo
      * va al visor de texto, al visor de PDF o a la vista de bloques.
@@ -269,10 +278,16 @@ class MainActivity : ComponentActivity() {
      * K-ola5: antes de cambiar de archivo se guarda la posición del actual; [origen] decide si la
      * apertura se registra en recientes (solo selector y recientes; nunca VIEW/SEND ni archivos de un ZIP).
      */
-    private fun abrirDocumento(uri: Uri?, origen: OrigenApertura = OrigenApertura.EXTERNO, posicion: Long = 0L) {
+    private fun abrirDocumento(
+        uri: Uri?,
+        origen: OrigenApertura = OrigenApertura.EXTERNO,
+        posicion: Long = 0L,
+        nombre: String? = null,
+    ) {
         inicioVm.guardarPosicionActual()
         inicioVm.antesDeAbrir(uri, origen, posicion)
         origenEnCurso = origen
+        nombreEnCurso = nombre
         // K-24: con cambios sin guardar en el editor se pide confirmación antes de abrir otro archivo.
         if (uri != null && edicionVm.hayCambios()) {
             edicionVm.pedirConfirmacionAbrir(uri)
@@ -296,7 +311,7 @@ class MainActivity : ComponentActivity() {
             alPdf = pdfVm::abrir,
             alSalirDeTexto = visor::cerrarArchivo,
             alSalirDePdf = pdfVm::cerrar,
-            nombre = uri?.let(zipVm::nombrePara),
+            nombre = nombreEnCurso ?: uri?.let(zipVm::nombrePara),
         )
     }
 
@@ -446,16 +461,38 @@ class MainActivity : ComponentActivity() {
         }
         val clipUri: Uri? = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
 
-        val uriTexto = extraerUriDesdeIntent(
+        val entrada = evaluarEntradaExterna(
             DatosIntentEntrada(
                 accion = accion,
                 uriVista = intent.data?.toString(),
                 uriEnvio = streamUri?.toString(),
                 uriClip = clipUri?.toString(),
-            )
+            ),
+            paquete = packageName,
         )
-        val uriResuelta = uriTexto?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        abrirDocumento(uriResuelta, OrigenApertura.EXTERNO)
+        when (entrada) {
+            // Sin URI: se conserva el comportamiento anterior (el visor informa que no hay archivo).
+            EntradaExterna.Ninguna -> abrirDocumento(null, OrigenApertura.EXTERNO)
+            // K-ola6 (ronda 2): file:// y URIs propias nunca se abren; el archivo abierto (si hay) no cambia.
+            is EntradaExterna.Rechazada -> zipVm.avisar(entrada.motivo)
+            is EntradaExterna.Aceptada -> {
+                val uri = runCatching { Uri.parse(entrada.uri) }.getOrNull()
+                if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+                    zipVm.avisar(MENSAJE_URI_EXTERNA_RECHAZADA)
+                } else {
+                    abrirDocumento(uri, OrigenApertura.EXTERNO)
+                }
+            }
+        }
+    }
+
+    /**
+     * K-ola6 (ronda 2): apertura interna para pruebas instrumentadas, que ya no pueden usar VIEW con file://.
+     * Abre como lo haría un archivo externo (no se registra en recientes) y fuerza [nombre] como nombre visible.
+     */
+    @VisibleForTesting
+    internal fun abrirParaPrueba(uri: Uri, nombre: String) {
+        abrirDocumento(uri, OrigenApertura.EXTERNO, nombre = nombre)
     }
 }
 
@@ -735,6 +772,8 @@ private fun VisorApp(
     val esHtmlListo = listo != null && listo.formato == FormatoDocumento.HTML
     var modoHtml by rememberSaveable(listo?.uri?.toString()) { mutableStateOf(ModoHtml.TEXTO) }
     val enPagina = esHtmlListo && modoHtml == ModoHtml.PAGINA
+    // K-ola6 (ronda 2, P5): en horizontal, selector compacto y aviso en la misma fila (una línea).
+    val horizontal = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var enlacePendiente by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(enPagina) {
         if (enPagina) documentoVm.prepararPagina() else enlacePendiente = null
@@ -910,6 +949,7 @@ private fun VisorApp(
                 )
                 // K-ola6 (H1): vista de página del HTML en el WebView aislado de K-50.
                 enPagina -> ContenidoPaginaHtml(
+                    mostrarAviso = !horizontal,
                     estado = estadoPagina,
                     tamanoLetraSp = ajustes.tamanoFuente.toFloat(),
                     alTocarEnlace = { enlacePendiente = it },
@@ -1105,7 +1145,24 @@ private fun VisorApp(
                         onVolver = volver,
                         descripcionVolver = descripcionVolver,
                         debajoBarraSuperior = if (esHtmlListo) {
-                            { SelectorVistaHtml(modo = modoHtml, alCambiar = { modoHtml = it }) }
+                            {
+                                if (horizontal) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        SelectorVistaHtml(
+                                            modo = modoHtml,
+                                            alCambiar = { modoHtml = it },
+                                            modifier = Modifier.width(260.dp),
+                                            compacto = true,
+                                        )
+                                        val p = estadoPagina
+                                        if (enPagina && p is EstadoPaginaHtml.Lista) {
+                                            AvisoVistaPagina(textoAvisosPagina(p.avisos), Modifier.weight(1f), unaLinea = true)
+                                        }
+                                    }
+                                } else {
+                                    SelectorVistaHtml(modo = modoHtml, alCambiar = { modoHtml = it })
+                                }
+                            }
                         } else {
                             null
                         },
@@ -2231,11 +2288,13 @@ private fun ContenidoPaginaHtml(
     tamanoLetraSp: Float,
     alTocarEnlace: (String) -> Unit,
     alFallar: () -> Unit,
+    // K-ola6 (ronda 2, P5): en horizontal el aviso va junto al selector, en la misma fila.
+    mostrarAviso: Boolean = true,
 ) {
     Column(Modifier.fillMaxSize().testTag("contenido_pagina_html")) {
         when (estado) {
             is EstadoPaginaHtml.Lista -> {
-                AvisoVistaPagina(textoAvisosPagina(estado.avisos))
+                if (mostrarAviso) AvisoVistaPagina(textoAvisosPagina(estado.avisos))
                 VistaPaginaHtml(
                     html = estado.html,
                     tamanoLetraSp = tamanoLetraSp,

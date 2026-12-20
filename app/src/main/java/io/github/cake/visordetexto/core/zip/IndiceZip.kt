@@ -327,7 +327,7 @@ private class IndiceZipInterno(private val tamVentana: Int, private val topeLect
             avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "Se muestran ${entradas.size} de $total entradas"))
         }
         for ((clave, n) in contadores) {
-            if (n > 0) avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "$clave: $n entradas"))
+            if (n > 0) avisos.add(Aviso(CodigoAviso.CONTENIDO_OMITIDO, "$clave: $n ${if (n == 1) "entrada" else "entradas"}"))
         }
         if (sumaSin > UN_GIB) {
             avisos.add(

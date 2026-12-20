@@ -93,7 +93,8 @@ class KOla6ComponentesTest {
         }
         regla.onNodeWithContentDescription("Archivo informe.txt, 2,0 KiB").assertIsDisplayed()
         regla.onNodeWithContentDescription("Carpeta actual: docs").assertIsDisplayed()
-        regla.onNodeWithContentDescription("Ir a datos.zip").assertIsDisplayed()
+        regla.onNodeWithContentDescription("Ir a la raíz de datos.zip").assertIsDisplayed()
+        regla.onNodeWithText("Raíz").assertIsDisplayed()
         regla.onNodeWithTag("archivo_informe.txt").performTouchInput { longClick() }
         regla.onNodeWithTag("menu_guardar_copia").performClick()
         assertEquals(listOf("docs/informe.txt"), copias)
