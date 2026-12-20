@@ -1,42 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    K-52: lentes rectangulares de media montura en perspectiva (barra gruesa arriba, aro fino abajo, patillas
+    hacia atrás). Escalado al 92 % alrededor del centro: todo cae dentro de la zona segura de 66 dp.
+    La misma geometría está en ui/LogoGafas.kt.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!--
-        K-35: gafas de lectura en línea, trazo de 3,2, terminaciones redondeadas, sin relleno.
-        Todo dentro de la zona segura de 66 dp centrada (21..87). También sirve de capa monocromática:
-        el sistema solo usa su forma (canal alfa) para teñirla.
-    -->
-    <path
-        android:pathData="M27,54a13,13 0 1,0 26,0a13,13 0 1,0 -26,0"
-        android:strokeColor="#EDE0D0"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M55,54a13,13 0 1,0 26,0a13,13 0 1,0 -26,0"
-        android:strokeColor="#EDE0D0"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M52,50Q54,46.5 56,50"
-        android:strokeColor="#EDE0D0"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M28.5,48L23,45"
-        android:strokeColor="#EDE0D0"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M79.5,48L85,45"
-        android:strokeColor="#EDE0D0"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+        <!-- Patillas (detrás, un tono más oscuro) -->
+        <path
+            android:pathData="M23,46 L58,39.2 Q61.5,38.6 62.5,41.8"
+            android:strokeColor="#FFE6D2BF"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M79,54 L86.5,47.6 Q88.5,46.6 88.6,50"
+            android:strokeColor="#FFE6D2BF"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Cristales ahumados -->
+        <path
+            android:fillColor="#4D3E1E0E"
+            android:pathData="M23.5,48 L49.8,50.5 L48.8,64.7 Q48.6,66.8 46.5,66.6 L28,64.7 Q26,64.5 25.5,62.5 Z M56.4,52.5 L79,55 L78,67 Q77.8,68.8 76,68.6 L59.4,67 Q57.6,66.8 57.4,65 Z" />
+        <!-- Reflejos -->
+        <path
+            android:fillColor="#40FFFFFF"
+            android:pathData="M35,49.2 L39.5,49.7 L32.5,64 L28.5,63.6 Z M41.5,49.9 L43,50.1 L36,64.9 L34.6,64.7 Z M66,53.4 L70,53.9 L64.5,67.6 L61,67.3 Z M71.8,54.1 L73.2,54.3 L67.8,67.9 L66.4,67.8 Z" />
+        <!-- Aros finos de abajo -->
+        <path
+            android:pathData="M23.5,48 L25.5,62.5 Q26,64.5 28,64.7 L46.5,66.6 Q48.6,66.8 48.8,64.7 L49.8,50.5"
+            android:strokeColor="#FFF6EADF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M56.4,52.5 L57.4,65 Q57.6,66.8 59.4,67 L76,68.6 Q77.8,68.8 78,67 L79,55"
+            android:strokeColor="#FFF6EADF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Barras gruesas de arriba y puente -->
+        <path
+            android:pathData="M23,46.5 L49.8,49.8"
+            android:strokeColor="#FFF6EADF"
+            android:strokeWidth="5"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M56,51 L79,54.2"
+            android:strokeColor="#FFF6EADF"
+            android:strokeWidth="4.6"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M49.8,50.3 Q53,48.4 56,51.4"
+            android:strokeColor="#FFF6EADF"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round" />
+    </group>
 </vector>

@@ -94,6 +94,9 @@ class KOla5InterfazTest {
         regla.onAllNodesWithText("Visor de Texto").assertCountEquals(0)
         regla.onNodeWithContentDescription("Información sobre Archivos recientes").performClick()
         regla.onNodeWithText(TextosAyuda.RECIENTES.corto).assertIsDisplayed()
+        // K-52: los límites se ven siempre; el detalle se despliega con "Más detalles".
+        regla.onNodeWithText(TextosAyuda.RECIENTES.limites.first()).assertExists()
+        regla.onNodeWithTag("mas_detalles").performClick()
         regla.onNodeWithText(TextosAyuda.RECIENTES.detalle).assertExists()
     }
 
@@ -258,13 +261,15 @@ class KOla5InterfazTest {
         // El título "Convertir" también es el rótulo de la fila (detrás del diálogo): se comprueba dentro del diálogo.
         regla.onNode(hasText(TextosAyuda.CONVERTIR.titulo) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         regla.onNodeWithText(TextosAyuda.CONVERTIR.corto).assertIsDisplayed()
+        regla.onNodeWithText(TextosAyuda.CONVERTIR.limites.first()).assertExists()
+        regla.onNodeWithTag("mas_detalles").performClick()
         regla.onNodeWithText(TextosAyuda.CONVERTIR.detalle).assertExists()
         regla.onNodeWithText("Cerrar").performClick()
         regla.onNodeWithContentDescription("Información sobre Editar").performClick()
         regla.onNodeWithText(TextosAyuda.EDITAR_COPIA.corto).assertIsDisplayed()
         regla.onNodeWithText("Cerrar").performClick()
-        regla.onNodeWithContentDescription("Información sobre Privacidad y permisos").performScrollTo().performClick()
-        regla.onNodeWithText(TextosAyuda.PRIVACIDAD.corto).assertIsDisplayed()
+        // K-52: Privacidad y permisos pasó a "Acerca de"; ya no está en Herramientas.
+        regla.onAllNodesWithText(TextosAyuda.PRIVACIDAD.titulo).assertCountEquals(0)
     }
 
     // ---- Información detallada ----

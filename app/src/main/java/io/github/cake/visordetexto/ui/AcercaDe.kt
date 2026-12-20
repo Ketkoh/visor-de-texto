@@ -7,20 +7,24 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
@@ -44,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -147,9 +152,26 @@ private fun ContenidoAcercaDe(alVerLicencia: (String) -> Unit, snackbar: Snackba
             .testTag("acerca_contenido"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Visor de Texto", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("acerca_nombre"))
-        Text(textoVersion(version), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("acerca_version"))
-        Text(FRASE_ACERCA_DE, style = MaterialTheme.typography.bodyLarge)
+        // K-52: encabezado con el logo y el nombre centrados.
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            LogoGafas(modifier = Modifier.size(width = 112.dp, height = 56.dp), color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            Text("Visor de Texto", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("acerca_nombre"))
+            Text(
+                textoVersion(version),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("acerca_version"),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(FRASE_ACERCA_DE, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        }
+
+        // K-52: "Privacidad y permisos" se mudó aquí desde Herramientas: es información, no una herramienta.
+        Seccion(TextosAyuda.PRIVACIDAD.titulo, ::dibujarCandado)
+        Text(TextosAyuda.PRIVACIDAD.corto, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("acerca_privacidad"))
+        Text(TextosAyuda.PRIVACIDAD.detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        RecuadroLimites(TextosAyuda.PRIVACIDAD.limites)
 
         Seccion("Autores")
         Text(TEXTO_AUTORES, style = MaterialTheme.typography.bodyLarge)
@@ -186,7 +208,14 @@ private fun ContenidoAcercaDe(alVerLicencia: (String) -> Unit, snackbar: Snackba
 
         Seccion("Componentes de terceros")
         COMPONENTES_TERCEROS.forEach { c ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            // K-52: cada componente en una tarjeta suave; "Ver licencia" pasa a botón de texto discreto.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            ) {
                 Text(c.nombre, style = MaterialTheme.typography.titleMedium)
                 Text("${c.detalle}, ${c.licencia}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BotonVerLicencia(
@@ -201,22 +230,25 @@ private fun ContenidoAcercaDe(alVerLicencia: (String) -> Unit, snackbar: Snackba
 }
 
 @Composable
-private fun Seccion(titulo: String) {
-    Text(
-        titulo,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 16.dp).semantics { heading() },
-    )
+private fun Seccion(titulo: String, glifo: DibujoGlifo? = null) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 16.dp).semantics(mergeDescendants = true) { heading() },
+    ) {
+        if (glifo != null) {
+            Glifo(glifo, MaterialTheme.colorScheme.primary, tamano = 20.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(titulo, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    }
 }
 
 @Composable
 private fun BotonVerLicencia(descripcion: String, etiqueta: String, alPulsar: () -> Unit) {
-    Button(
+    TextButton(
         onClick = alPulsar,
-        shape = RoundedCornerShape(4.dp),
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
         modifier = Modifier
-            .fillMaxWidth()
             .heightIn(min = 48.dp)
             .testTag("ver_licencia_$etiqueta")
             .semantics { contentDescription = descripcion },

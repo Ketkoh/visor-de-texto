@@ -1,5 +1,7 @@
 package io.github.cake.visordetexto.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,15 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.cake.visordetexto.R
 import io.github.cake.visordetexto.core.analisis.muestraSegura
 import io.github.cake.visordetexto.core.recientes.Reciente
 
@@ -49,6 +49,9 @@ import io.github.cake.visordetexto.core.recientes.Reciente
  */
 
 const val TEXTO_RECIENTES_VACIO = "Los archivos que abras aparecerán aquí."
+
+/** K-52: formatos que abre la app, bajo el botón "Abrir archivo". */
+const val TEXTO_FORMATOS = "PDF, Word, LibreOffice, Excel, PowerPoint, RTF, HTML, Markdown, TXT, CSV, JSON, XML y ZIP"
 
 /** Nombre que se muestra de un reciente (filtrado con muestraSegura: reducción de riesgo ante nombres raros). */
 fun nombreReciente(r: Reciente): String = muestraSegura(r.nombre ?: "Archivo sin nombre", 80)
@@ -70,20 +73,37 @@ fun PantallaInicio(
     var ayudaRecientes by rememberSaveable { mutableStateOf(false) }
     // K-51: "Acerca de" ocupa el lugar del inicio; Atrás (botón o gesto) vuelve aquí.
     var acercaDe by rememberSaveable { mutableStateOf(false) }
-    if (acercaDe) {
+    // K-52: fundido entre el inicio y "Acerca de".
+    Crossfade(targetState = acercaDe, animationSpec = tween(DURACION_FUNDIDO_MS), label = "inicioAcercaDe") { verAcercaDe ->
+    if (verAcercaDe) {
         PantallaAcercaDe(alVolver = { acercaDe = false }, modifier = modifier)
-        return
-    }
+    } else {
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        // K-52: el logo arriba, centrado, en lugar de la leyenda de abajo.
         Spacer(modifier = Modifier.height(24.dp))
+        LogoGafas(
+            modifier = Modifier.align(Alignment.CenterHorizontally).size(width = 96.dp, height = 48.dp),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.height(20.dp))
         Button(
             onClick = alAbrir,
-            shape = RoundedCornerShape(4.dp),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("boton_abrir_archivo"),
         ) {
+            Glifo(::dibujarCarpeta, MaterialTheme.colorScheme.onPrimary, Modifier.clearAndSetSemantics { })
+            Spacer(modifier = Modifier.width(12.dp))
             Text("Abrir archivo", style = MaterialTheme.typography.titleMedium)
         }
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            TEXTO_FORMATOS,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().testTag("texto_formatos"),
+        )
+        Spacer(modifier = Modifier.height(24.dp))
         // K-ola5 (P3): el "(i)" va junto al título y se ve siempre, haya o no archivos en la lista.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -106,36 +126,34 @@ fun PantallaInicio(
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().testTag("lista_recientes")) {
                 items(recientes, key = { it.uri }) { r ->
-                    FilaReciente(r, alAbrir = { alAbrirReciente(r) }, alQuitar = { alQuitarReciente(r) })
+                    // K-52: al quitar un reciente, los demás se deslizan en lugar de saltar.
+                    FilaReciente(r, alAbrir = { alAbrirReciente(r) }, alQuitar = { alQuitarReciente(r) }, modifier = Modifier.animateItem())
                 }
             }
         }
+        // K-52: sin la leyenda "Gratuito · sin anuncios · sin Internet" (ahora está en "Acerca de").
         TextButton(
             onClick = { acercaDe = true },
-            modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("boton_acerca_de"),
-        ) { Text("Acerca de") }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(vertical = 8.dp)
+                .heightIn(min = 48.dp)
+                .testTag("boton_acerca_de"),
         ) {
-            LogoGafas(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = stringResource(R.string.vacio_lema),
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            Glifo(::dibujarInfo, MaterialTheme.colorScheme.primary, Modifier.clearAndSetSemantics { }, tamano = 20.dp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Acerca de")
         }
+    }
+    }
     }
     if (ayudaRecientes) DialogoAyuda(TextosAyuda.RECIENTES) { ayudaRecientes = false }
 }
 
 /** Fila de un reciente: tocar abre; mantener presionado o el botón "X" lo quita de la lista. */
 @Composable
-private fun FilaReciente(r: Reciente, alAbrir: () -> Unit, alQuitar: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun FilaReciente(r: Reciente, alAbrir: () -> Unit, alQuitar: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(
             modifier = Modifier
                 .weight(1f)

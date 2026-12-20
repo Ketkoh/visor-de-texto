@@ -23,7 +23,7 @@ class K48TextosAyudaTest {
     @Test
     fun K48_ayuda_ningunTextoPrometeSeguridad() {
         for ((tema, a) in TextosAyuda.todos) {
-            for (texto in listOf(a.titulo, a.corto, a.detalle)) {
+            for (texto in listOf(a.titulo, a.corto, a.detalle) + a.limites) {
                 assertFalse("$tema: $texto", garantia.containsMatchIn(texto))
                 assertFalse("$tema exclamacion", texto.contains('!') || texto.contains('¡'))
             }
@@ -52,34 +52,34 @@ class K48TextosAyudaTest {
 
     @Test
     fun K48_ayuda_detallesIncluyenSusLimitesConocidos() {
-        assertTrue(TextosAyuda.ANALISIS.detalle.contains("reducción de riesgo"))
-        assertTrue(TextosAyuda.ANALISIS.detalle.contains("color de fondo"))
-        assertTrue(TextosAyuda.METADATOS.detalle.contains("comentarios"))
-        assertTrue(TextosAyuda.EDITAR_COPIA.detalle.contains("UTF-8"))
-        assertTrue(TextosAyuda.GUARDAR_PDF.detalle.contains("No reproduce fielmente"))
-        assertTrue(TextosAyuda.PRIVACIDAD.detalle.contains("Internet"))
-        assertTrue(TextosAyuda.PRIVACIDAD.detalle.contains("selector"))
+        assertTrue(TextosAyuda.ANALISIS.completo.contains("reducción de riesgo"))
+        assertTrue(TextosAyuda.ANALISIS.completo.contains("color de fondo"))
+        assertTrue(TextosAyuda.METADATOS.completo.contains("comentarios"))
+        assertTrue(TextosAyuda.EDITAR_COPIA.completo.contains("UTF-8"))
+        assertTrue(TextosAyuda.GUARDAR_PDF.completo.contains("No reproduce fielmente"))
+        assertTrue(TextosAyuda.PRIVACIDAD.completo.contains("Internet"))
+        assertTrue(TextosAyuda.PRIVACIDAD.completo.contains("selector"))
     }
 
     @Test
     fun K48_ayuda_temasNuevosDeTemasYRecientes() {
-        val t = TextosAyuda.de(TemaAyuda.TEMAS_Y_FUENTES).detalle
+        val t = TextosAyuda.de(TemaAyuda.TEMAS_Y_FUENTES).completo
         for (s in listOf("Sistema", "Café", "Claro", "Oscuro", "Negro", "Sans", "Serif", "Monoespaciada", "Atkinson Hyperlegible", "Braille Institute", "SIL OFL 1.1")) {
             assertTrue(s, t.contains(s))
         }
         assertTrue(t.contains("No hay una fuente comprobada como la mejor"))
-        val r = TextosAyuda.de(TemaAyuda.RECIENTES).detalle
+        val r = TextosAyuda.de(TemaAyuda.RECIENTES).completo
         for (s in listOf("nombre", "posición de lectura", "solo en el dispositivo", "Puedes quitar", "se borra")) assertTrue(s, r.contains(s))
     }
 
     @Test
     fun K48_ayuda_textosVerificadosContraElCodigo() {
-        assertTrue(TextosAyuda.GUARDAR_PDF.detalle.contains("Las imágenes no se incluyen: en su lugar aparece una marca con su texto alternativo."))
-        assertTrue(TextosAyuda.ORTOGRAFIA.detalle.contains("Si el corrector no marca nada, el panel indica cuántas palabras revisó; si marca errores, indica cuántos."))
-        assertTrue(TextosAyuda.REPARAR.detalle.contains("el archivo se lee como UTF-8"))
-        assertTrue(TextosAyuda.REPARAR.detalle.contains("bloques de caracteres plausibles"))
-        assertTrue(TextosAyuda.PRIVACIDAD.detalle.contains("permiso de lectura persistente"))
-        assertTrue(TextosAyuda.NARRADOR.detalle.contains("en un TXT las líneas de más de 4096 caracteres se leen cortadas"))
+        assertTrue(TextosAyuda.GUARDAR_PDF.completo.contains("Las imágenes no se incluyen: en su lugar aparece una marca con su texto alternativo."))
+        assertTrue(TextosAyuda.ORTOGRAFIA.completo.contains("Si el corrector no marca nada, el panel indica cuántas palabras revisó; si marca errores, indica cuántos."))
+        assertTrue(TextosAyuda.REPARAR.completo.contains("el archivo se lee como UTF-8"))
+        assertTrue(TextosAyuda.REPARAR.completo.contains("bloques de caracteres plausibles"))
+        assertTrue(TextosAyuda.PRIVACIDAD.completo.contains("permiso de lectura persistente"))
+        assertTrue(TextosAyuda.NARRADOR.completo.contains("en un TXT las líneas de más de 4096 caracteres se leen cortadas", ignoreCase = true))
     }
 
     @Test

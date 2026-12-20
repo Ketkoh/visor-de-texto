@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,7 +52,6 @@ import kotlinx.coroutines.launch
 /** Opacidad de una herramienta no disponible (38 %, la de los controles deshabilitados de Material). */
 const val ALFA_NO_DISPONIBLE = 0.38f
 
-const val TEXTO_PRIVACIDAD = "Privacidad y permisos"
 
 /**
  * Contenido de la hoja, separado de [HojaHerramientas] para probarlo sin la hoja modal.
@@ -88,20 +91,7 @@ fun ContenidoHerramientas(
                     alAyuda = temaAyudaDe(e.herramienta)?.let { tema -> { ayuda = tema } },
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outline),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(TEXTO_PRIVACIDAD, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                BotonAyuda(etiqueta = TEXTO_PRIVACIDAD, alPulsar = { ayuda = TemaAyuda.PRIVACIDAD })
-            }
+            Spacer(modifier = Modifier.height(8.dp))
         }
         SnackbarHost(hostState = snackbar)
     }
@@ -130,15 +120,29 @@ private fun FilaHerramienta(estado: EstadoHerramienta, alPulsar: () -> Unit, alA
                     if (!estado.disponible && motivo != null) stateDescription = motivo
                 }
                 .testTag("herramienta_" + h.name.lowercase())
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Text(
-                h.etiqueta,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            // K-52: glifo de la herramienta en un círculo suave, a la izquierda del nombre.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = if (estado.disponible) Modifier else Modifier.alpha(ALFA_NO_DISPONIBLE),
-            )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glifo(glifoHerramienta(h), MaterialTheme.colorScheme.primary, tamano = 22.dp)
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(
+                    h.etiqueta,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         if (alAyuda != null) BotonAyuda(etiqueta = h.etiqueta, alPulsar = alAyuda)
     }
@@ -171,6 +175,12 @@ fun DialogoConvertir(opciones: List<FormatoDocumento>, alElegir: (FormatoDocumen
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
+        icon = {
+            Box(
+                modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Glifo(::dibujarConvertir, MaterialTheme.colorScheme.primary) }
+        },
         title = { Text("Convertir") },
         text = {
             Column {
