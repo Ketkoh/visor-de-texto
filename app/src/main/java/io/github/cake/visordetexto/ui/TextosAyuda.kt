@@ -166,10 +166,14 @@ object TextosAyuda {
             "Tampoco declara permisos de almacenamiento: solo accede a los archivos que eliges con el selector del sistema. " +
             "Por eso, al guardar una copia aparece ese selector: es el sistema quien te deja elegir dónde crear el archivo nuevo y quien concede el acceso a ese único destino. " +
             "La lista de archivos recientes recuerda solo los archivos para los que el sistema concede un permiso de lectura persistente, y puedes quitarlos de la lista. " +
+            "El único permiso que declara es USE_BIOMETRIC, un permiso normal que no muestra ningún aviso y solo sirve para desbloquear con la huella si activas el bloqueo opcional de la aplicación. " +
+            "Ese bloqueo está apagado por defecto: el PIN se guarda como hash con sal dentro del teléfono y nada sale del dispositivo. " +
             "La aplicación es de código abierto, de modo que su comportamiento se puede revisar.",
         limites = listOf(
             "Estas medidas reducen el riesgo, pero no reemplazan los cuidados normales con archivos de origen desconocido.",
             "Los enlaces que decidas abrir y la voz del sistema dependen de otras aplicaciones.",
+            "El bloqueo con PIN reduce el riesgo si alguien toma tu teléfono desbloqueado; no cifra tus archivos.",
+            "El bloqueo no protege si el teléfono tiene root o la depuración USB activada.",
         ),
     )
 

@@ -8,4 +8,7 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="recientes.xml" />
     <exclude domain="sharedpref" path="interfaz.xml" />
+    <!-- K-56: el hash del PIN y su registro de accesos nunca salen del teléfono. -->
+    <exclude domain="database" path="bloqueo.db" />
+    <exclude domain="sharedpref" path="bloqueo_estado.xml" />
 </full-backup-content>
