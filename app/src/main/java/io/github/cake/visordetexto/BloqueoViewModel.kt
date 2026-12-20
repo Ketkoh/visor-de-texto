@@ -42,7 +42,14 @@ class BloqueoViewModel(application: Application) : AndroidViewModel(application)
     private val controlador by lazy { ControladorBloqueo(base, RelojSistema) }
     private val guardia = GuardiaSesion<Intent>(umbralMs)
 
-    private val _activado = MutableStateFlow(marca.getBoolean(CLAVE_ACTIVADO, false))
+    /**
+     * Arranque prudente: se considera activado si la marca lo dice O si existe el archivo bloqueo.db (comprobar que
+     * existe es un stat barato, no abre la base). Al desactivar el bloqueo el archivo se borra, así que "existe"
+     * equivale a "activado". Si la base luego dice que está apagado, se libera (nunca se muestra contenido antes).
+     */
+    private val _activado = MutableStateFlow(
+        marca.getBoolean(CLAVE_ACTIVADO, false) || application.getDatabasePath(BaseBloqueo.NOMBRE_ARCHIVO).exists(),
+    )
 
     /** Marca de arranque: `true` si el bloqueo está activado. */
     val activado: StateFlow<Boolean> = _activado.asStateFlow()
@@ -167,7 +174,21 @@ class BloqueoViewModel(application: Application) : AndroidViewModel(application)
         operar(alTerminar, { controlador.cambiarPin(actual, nuevo, repetido) }) { }
 
     override fun desactivar(pin: String, alTerminar: (String?) -> Unit) =
-        operar(alTerminar, { controlador.desactivar(pin) }) { cambiarActivado(false) }
+        operar(
+            alTerminar,
+            {
+                val r = controlador.desactivar(pin)
+                // Tras borrar los datos se borra también el archivo (y restos -wal/-journal).
+                if (r == ResultadoOperacion.Hecho) borrarArchivoDeLaBase()
+                r
+            },
+        ) { cambiarActivado(false) }
+
+    /** Cierra la base y borra el archivo bloqueo.db con sus archivos auxiliares. Solo en Dispatchers.IO. */
+    private fun borrarArchivoDeLaBase() {
+        base.close()
+        getApplication<Application>().deleteDatabase(BaseBloqueo.NOMBRE_ARCHIVO)
+    }
 
     override fun usarHuella(activa: Boolean, alTerminar: (String?) -> Unit) =
         operar(alTerminar, { controlador.usarHuella(activa) }) { }
@@ -179,12 +200,8 @@ class BloqueoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    override fun borrarRegistro(alTerminar: () -> Unit) {
-        viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { controlador.borrarRegistros() } }
-            alTerminar()
-        }
-    }
+    override fun borrarRegistro(pin: String, alTerminar: (String?) -> Unit) =
+        operar(alTerminar, { controlador.borrarRegistros(pin) }) { }
 
     private fun operar(
         alTerminar: (String?) -> Unit,
@@ -228,9 +245,9 @@ class BloqueoViewModel(application: Application) : AndroidViewModel(application)
             if (leido == null) return@launch
             val (estadoBase, espera) = leido
             _estado.value = estadoBase
+            // La base manda: se alinea la marca con lo que ella dice.
+            marca.edit().putBoolean(CLAVE_ACTIVADO, estadoBase.activado).apply()
             if (estadoBase.activado != _activado.value) {
-                // La base manda. Si dice "activado" y la marca no, se bloquea ya; si dice "apagado", se libera.
-                marca.edit().putBoolean(CLAVE_ACTIVADO, estadoBase.activado).apply()
                 _activado.value = estadoBase.activado
                 if (estadoBase.activado) {
                     guardia.alCrear(true)
@@ -240,6 +257,8 @@ class BloqueoViewModel(application: Application) : AndroidViewModel(application)
                     _bloqueada.value = false
                 }
             }
+            // Apagado pero con un archivo sobrante (por ejemplo vacío): se borra para que "existe" siga significando "activado".
+            if (!estadoBase.activado) runCatching { withContext(Dispatchers.IO) { borrarArchivoDeLaBase() } }
             if (!espera.permitido) _esperaHasta.value = SystemClock.elapsedRealtime() + espera.faltanMs
         }
     }
@@ -253,6 +272,11 @@ class BloqueoViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun publicarEstado() {
+        // Apagado: no se abre la base (abrirla volvería a crear el archivo que se acaba de borrar).
+        if (!_activado.value) {
+            _estado.value = EstadoBloqueo.APAGADO
+            return
+        }
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { controlador.estado() } }.getOrNull()?.let { _estado.value = it }
         }

@@ -9,6 +9,9 @@ package io.github.cake.visordetexto.core.bloqueo
  * - Lo que llegue mientras la app está bloqueada (por ejemplo un archivo de "Abrir con") se retiene con
  *   [retener] y se devuelve al desbloquear ([desbloquear]); no se pierde.
  *
+ * Límite conocido: lo retenido vive solo en memoria. Si Android cierra la app mientras está bloqueada, se pierde
+ * (no se guarda en el estado de la actividad: el permiso de la Uri recibida tampoco sobreviviría al proceso).
+ *
  * [T] es lo que se retiene (en Android, el Intent). Esta clase no es segura entre hilos: se usa desde el hilo
  * principal.
  */

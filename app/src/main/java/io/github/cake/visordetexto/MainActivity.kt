@@ -434,6 +434,8 @@ class MainActivity : ComponentActivity() {
                     pedirHuella()
                 }
             }
+            // Al bloquear, la lectura en voz alta se pausa: no debe seguir hablando con la app bloqueada.
+            LaunchedEffect(bloqueada) { if (bloqueada) narradorVm.pausar() }
             val retenedorEstado = rememberSaveableStateHolder()
 
             VisorDeTextoTheme(tema = tema) {
@@ -1175,8 +1177,8 @@ private fun VisorApp(
     val inmersivo = !enInicio && editando == null && !barrasVisiblesAhora
     DisposableEffect(inmersivo) {
         val ventana = buscarActividad(vista.context)?.window
-        if (ventana != null) {
-            val control = WindowCompat.getInsetsController(ventana, vista)
+        val control = if (ventana != null) WindowCompat.getInsetsController(ventana, vista) else null
+        if (control != null) {
             if (inmersivo) {
                 control.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 control.hide(WindowInsetsCompat.Type.systemBars())
@@ -1184,7 +1186,8 @@ private fun VisorApp(
                 control.show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        onDispose { }
+        // K-56: si el contenido sale de la composición (la app se bloquea), las barras del sistema vuelven a verse.
+        onDispose { if (inmersivo) control?.show(WindowInsetsCompat.Type.systemBars()) }
     }
     // K-ola6: dentro de un ZIP, Atrás (y la flecha) sube una carpeta; desde un archivo extraído (o la raíz de un
     // ZIP que salió de otro) vuelve al ZIP, en la misma carpeta; en la raíz hace lo de siempre (inicio).
@@ -1255,6 +1258,7 @@ private fun VisorApp(
                         },
                         alQuitarReciente = { r -> runCatching { Uri.parse(r.uri) }.getOrNull()?.let(inicioVm::olvidar) },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                        alAjustes = { mostrarAjustes = true },
                     )
                 } else {
                     val leer = estadosHerramientas.firstOrNull { it.herramienta == Herramienta.LEER_EN_VOZ_ALTA }

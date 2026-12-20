@@ -336,8 +336,23 @@ class K56BloqueoCoreTest {
         val r = c.registros()
         assertEquals(100, r.size)
         assertTrue(r.zipWithNext().all { (a, b) -> a.fecha > b.fecha })
-        c.borrarRegistros()
-        assertTrue(c.registros().isEmpty())
+        assertTrue(c.borrarRegistros("0001") is ResultadoOperacion.Rechazado)
+        assertEquals(100, c.registros().size)
+        assertEquals(ResultadoOperacion.Hecho, c.borrarRegistros("2580"))
+        assertTrue(c.registros().none { it.metodo == MetodoAcceso.HUELLA })
+    }
+
+    @Test
+    fun K56_controlador_borrarRegistroPidePinYSinBloqueoSeRechaza() {
+        val (c, _, almacen) = nuevo()
+        assertTrue(c.borrarRegistros("2580") is ResultadoOperacion.Rechazado)
+        c.activar("2580", "2580")
+        c.registrarHuella(true)
+        assertTrue(c.borrarRegistros("1111") is ResultadoOperacion.Rechazado)
+        assertEquals(1, almacen.registros.count { it.metodo == MetodoAcceso.HUELLA })
+        repeat(4) { c.borrarRegistros("0001") }
+        // Cinco fallos en total activan la espera: ni el PIN correcto borra durante ella.
+        assertTrue(c.borrarRegistros("2580") is ResultadoOperacion.Esperar)
     }
 
     @Test

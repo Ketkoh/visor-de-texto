@@ -23,6 +23,11 @@ const val TEXTO_LIMITES_BLOQUEO =
         "protege si el teléfono tiene root o la depuración USB activada. El PIN se guarda como hash con sal dentro " +
         "del teléfono y nada sale del dispositivo."
 
+/** Límite conocido: el archivo recibido con "Abrir con" mientras la app está bloqueada solo vive en memoria. */
+const val TEXTO_NOTA_ABRIR_CON =
+    "Si abres un archivo con \"Abrir con\" mientras la app está bloqueada, se abre al poner el PIN. Si Android cierra " +
+        "la app antes de que lo pongas, el archivo se pierde y hay que abrirlo de nuevo."
+
 /** Texto de "olvidé el PIN" de la pantalla de bloqueo (no hay recuperación). */
 const val TEXTO_OLVIDE_PIN =
     "¿Olvidaste el PIN? No hay forma de recuperarlo sin Internet. Puedes borrar los datos de la app desde los " +

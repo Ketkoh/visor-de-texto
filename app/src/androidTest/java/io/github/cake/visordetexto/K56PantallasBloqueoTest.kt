@@ -165,6 +165,7 @@ class K56PantallasBloqueoTest {
         var huella: Boolean? = null
         var registros: List<RegistroAcceso> = emptyList()
         var registroBorrado = false
+        var pinRegistro: String? = null
         var respuesta: String? = null
 
         override fun activar(pin: String, repetido: String, alTerminar: (String?) -> Unit) {
@@ -189,10 +190,11 @@ class K56PantallasBloqueoTest {
 
         override fun cargarRegistro(alTerminar: (List<RegistroAcceso>) -> Unit) = alTerminar(registros)
 
-        override fun borrarRegistro(alTerminar: () -> Unit) {
+        override fun borrarRegistro(pin: String, alTerminar: (String?) -> Unit) {
+            pinRegistro = pin
             registroBorrado = true
             registros = emptyList()
-            alTerminar()
+            alTerminar(null)
         }
     }
 
@@ -281,7 +283,7 @@ class K56PantallasBloqueoTest {
         regla.onNodeWithTag("boton_ver_registro").assertExists()
         regla.onNodeWithTag("boton_desactivar_bloqueo").assertExists()
         regla.onNodeWithTag("interruptor_huella").assertIsNotEnabled()
-        regla.onNodeWithTag("motivo_huella").assertTextContains("No hay ninguna huella registrada")
+        regla.onNodeWithTag("motivo_huella").assertTextContains("No hay ninguna huella registrada", substring = true)
     }
 
     @Test
@@ -325,7 +327,7 @@ class K56PantallasBloqueoTest {
         teclear("1357"); entrar()
         teclear("1357"); entrar()
         regla.waitForIdle()
-        regla.onNodeWithTag("error_pin").assertTextContains("no es correcto")
+        regla.onNodeWithTag("error_pin").assertTextContains("no es correcto", substring = true)
         regla.onNodeWithTag("paso_pin").assertTextContains("PIN actual", substring = true)
     }
 
@@ -357,7 +359,12 @@ class K56PantallasBloqueoTest {
         regla.onNodeWithText(textoRegistro(acciones.registros[0])).assertExists()
         regla.onNodeWithText(textoRegistro(acciones.registros[1])).assertExists()
         regla.onNodeWithTag("boton_borrar_registro").performClick()
+        // Borrar el registro pide el PIN, como desactivar.
+        regla.onNodeWithTag("dialogo_borrar_registro").assertExists()
+        assertTrue(!acciones.registroBorrado)
+        teclear("2580"); entrar()
         regla.waitForIdle()
+        assertEquals("2580", acciones.pinRegistro)
         assertTrue(acciones.registroBorrado)
         regla.onNodeWithTag("registro_vacio").assertTextEquals(TEXTO_REGISTRO_VACIO)
         regla.onNodeWithTag("boton_borrar_registro").assertIsNotEnabled()

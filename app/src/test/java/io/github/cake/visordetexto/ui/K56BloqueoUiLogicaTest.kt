@@ -212,6 +212,38 @@ class K56BloqueoUiLogicaTest {
     }
 
     @Test
+    fun K56_revision_alBloquearSePausaElNarradorYLasBarrasDelSistemaVuelven() {
+        val t = leer("src/main/java/io/github/cake/visordetexto/MainActivity.kt")
+        assertTrue(t.contains("LaunchedEffect(bloqueada) { if (bloqueada) narradorVm.pausar() }"))
+        // Modo inmersivo: al salir el contenido de la composición (bloqueo) se muestran las barras del sistema.
+        assertTrue(t.contains("onDispose { if (inmersivo) control?.show(WindowInsetsCompat.Type.systemBars()) }"))
+        assertTrue(t.contains("alAjustes = { mostrarAjustes = true },"))
+    }
+
+    @Test
+    fun K56_revision_inicioOfreceAjustesSoloSiSeLePasaLaAccion() {
+        val t = leer("src/main/java/io/github/cake/visordetexto/ui/PantallaInicio.kt")
+        assertTrue(t.contains("alAjustes: (() -> Unit)? = null"))
+        assertTrue(t.contains("if (alAjustes != null)"))
+        assertTrue(t.contains("\"boton_ajustes_inicio\""))
+    }
+
+    @Test
+    fun K56_revision_desactivarBorraElArchivoYElArranqueMiraSiExiste() {
+        val t = leer("src/main/java/io/github/cake/visordetexto/BloqueoViewModel.kt")
+        assertTrue(t.contains("deleteDatabase(BaseBloqueo.NOMBRE_ARCHIVO)"))
+        assertTrue(t.contains("getDatabasePath(BaseBloqueo.NOMBRE_ARCHIVO).exists()"))
+    }
+
+    @Test
+    fun K56_revision_notaSobreArchivoPerdidoSiAndroidCierraLaApp() {
+        assertTrue(TEXTO_NOTA_ABRIR_CON.contains("se pierde"))
+        assertTrue(TEXTO_NOTA_ABRIR_CON.contains("Abrir con"))
+        assertFalse(garantia.containsMatchIn(TEXTO_NOTA_ABRIR_CON))
+        assertTrue(leer("src/main/java/io/github/cake/visordetexto/core/bloqueo/GuardiaSesion.kt").contains("se pierde"))
+    }
+
+    @Test
     fun K56_pantallaSegura_soloConBloqueoActivado() {
         val t = leer("src/main/java/io/github/cake/visordetexto/MainActivity.kt")
         val funcion = t.substringAfter("private fun aplicarPantallaSegura").substringBefore("/** K-56: tras desbloquear")

@@ -210,6 +210,83 @@ class K56FlujoBloqueoInstrumentadoTest {
         }
     }
 
+    // ---------------- C2: marca y base desincronizadas ----------------
+
+    @Test
+    fun K56_android_marcaApagadaConBaseActivadaArrancaBloqueadaYNoProcesaElVIEWHastaDesbloquear() {
+        activarBloqueo()
+        BloqueoViewModel.fijarMarca(contexto, false) // la marca se perdió, pero la base sigue activada
+        val archivo = File(contexto.filesDir, "k56_view2.txt").apply { writeText("contenido") }
+        try {
+            val intent = Intent(contexto, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.fromFile(archivo), "text/plain")
+            lanzar(intent)
+            esperar { hayNodo("pantalla_bloqueo") }
+            regla.waitForIdle()
+            assertEquals(0, regla.onAllNodesWithText("Abrir archivo").fetchSemanticsNodes().size)
+            assertEquals(0, regla.onAllNodes(hasText(MENSAJE_FILE_RECHAZADO)).fetchSemanticsNodes().size)
+            assertTrue(conSeguro())
+            teclear(pin)
+            esperar { regla.onAllNodes(hasText(MENSAJE_FILE_RECHAZADO)).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            archivo.delete()
+        }
+    }
+
+    // ---------------- C3: Ajustes desde el inicio ----------------
+
+    @Test
+    fun K56_android_ajustesDesdeElInicioMuestraElBloqueoDeLaApp() {
+        lanzar()
+        esperar { hayNodo("boton_ajustes_inicio") }
+        regla.onNodeWithTag("boton_ajustes_inicio").performClick()
+        esperar { regla.onAllNodesWithText("Bloqueo de la app").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(hayNodo("interruptor_bloqueo"))
+        assertFalse(hayNodo("boton_cambiar_pin"))
+    }
+
+    // ---------------- C6: recreate y onNewIntent con la app bloqueada ----------------
+
+    @Test
+    fun K56_android_recreateConLaAppBloqueadaSigueBloqueada() {
+        activarBloqueo()
+        lanzar()
+        esperar { hayNodo("pantalla_bloqueo") }
+        escenario!!.recreate()
+        esperar { hayNodo("pantalla_bloqueo") }
+        regla.waitForIdle()
+        assertEquals(0, regla.onAllNodesWithText("Abrir archivo").fetchSemanticsNodes().size)
+        assertTrue(conSeguro())
+        teclear(pin)
+        esperar { !hayNodo("pantalla_bloqueo") }
+    }
+
+    @Test
+    fun K56_android_onNewIntentConLaAppBloqueadaNoMuestraElArchivoHastaDesbloquear() {
+        activarBloqueo()
+        val archivo = File(contexto.filesDir, "k56_view3.txt").apply { writeText("contenido") }
+        try {
+            lanzar()
+            esperar { hayNodo("pantalla_bloqueo") }
+            val nuevo = Intent(contexto, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.fromFile(archivo), "text/plain")
+            escenario!!.onActivity { a ->
+                val original = a.intent
+                InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(a, nuevo)
+                a.intent = original
+            }
+            regla.waitForIdle()
+            assertTrue(hayNodo("pantalla_bloqueo"))
+            assertEquals(0, regla.onAllNodes(hasText(MENSAJE_FILE_RECHAZADO)).fetchSemanticsNodes().size)
+            teclear(pin)
+            esperar { regla.onAllNodes(hasText(MENSAJE_FILE_RECHAZADO)).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            archivo.delete()
+        }
+    }
+
     // ---------------- A5: Ajustes con el ViewModel real ----------------
 
     private fun escribirPin(codigo: String) {
@@ -266,6 +343,8 @@ class K56FlujoBloqueoInstrumentadoTest {
             regla.onNodeWithTag("boton_desactivar_bloqueo").performClick()
             escribirPin("1357")
             esperar { !hayNodo("boton_cambiar_pin") }
+            // C2: al desactivar se borra el archivo: "existe" equivale a "activado".
+            assertFalse(contexto.getDatabasePath(BaseBloqueo.NOMBRE_ARCHIVO).exists())
             val tras = BaseBloqueo(contexto)
             try {
                 assertNull(tras.leerConfiguracion())

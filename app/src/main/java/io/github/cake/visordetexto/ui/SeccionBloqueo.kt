@@ -63,7 +63,8 @@ interface AccionesBloqueo {
     fun desactivar(pin: String, alTerminar: (String?) -> Unit)
     fun usarHuella(activa: Boolean, alTerminar: (String?) -> Unit)
     fun cargarRegistro(alTerminar: (List<RegistroAcceso>) -> Unit)
-    fun borrarRegistro(alTerminar: () -> Unit)
+    /** Borra el registro de accesos; pide el PIN igual que desactivar. [alTerminar] recibe `null` o el mensaje de error. */
+    fun borrarRegistro(pin: String, alTerminar: (String?) -> Unit)
 }
 
 private enum class DialogoBloqueo { NINGUNO, ACTIVAR, OFRECER_HUELLA, CAMBIAR, DESACTIVAR, REGISTRO }
@@ -81,6 +82,7 @@ internal val PASOS_CAMBIAR = listOf(
     PasoPin("Repite el PIN nuevo", igualA = 1),
 )
 internal val PASOS_DESACTIVAR = listOf(PasoPin("Escribe tu PIN para desactivar el bloqueo"))
+internal val PASOS_BORRAR_REGISTRO = listOf(PasoPin("Escribe tu PIN para borrar el registro"))
 
 @Composable
 fun SeccionBloqueo(
@@ -157,6 +159,12 @@ fun SeccionBloqueo(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp).testTag("limites_bloqueo"),
+        )
+        Text(
+            TEXTO_NOTA_ABRIR_CON,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp).testTag("nota_abrir_con"),
         )
     }
 
@@ -346,7 +354,22 @@ internal fun DialogoPines(
 @Composable
 private fun DialogoRegistro(acciones: AccionesBloqueo, alCerrar: () -> Unit) {
     var registros by remember { mutableStateOf<List<RegistroAcceso>?>(null) }
+    var pidiendoPin by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { acciones.cargarRegistro { registros = it } }
+    if (pidiendoPin) {
+        DialogoPines(
+            titulo = "Borrar registro",
+            pasos = PASOS_BORRAR_REGISTRO,
+            nota = "Se borrarán todos los accesos anotados.",
+            alTerminar = { l, resultado -> acciones.borrarRegistro(l[0], resultado) },
+            alCerrar = { pidiendoPin = false },
+            alExito = {
+                pidiendoPin = false
+                registros = emptyList()
+            },
+            etiquetaPrueba = "dialogo_borrar_registro",
+        )
+    }
     AlertDialog(
         onDismissRequest = alCerrar,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -375,7 +398,7 @@ private fun DialogoRegistro(acciones: AccionesBloqueo, alCerrar: () -> Unit) {
         confirmButton = { TextButton(onClick = alCerrar, modifier = Modifier.testTag("cerrar_registro")) { Text("Cerrar") } },
         dismissButton = {
             TextButton(
-                onClick = { acciones.borrarRegistro { registros = emptyList() } },
+                onClick = { pidiendoPin = true },
                 enabled = registros?.isNotEmpty() == true,
                 modifier = Modifier.testTag("boton_borrar_registro"),
             ) { Text("Borrar registro") }

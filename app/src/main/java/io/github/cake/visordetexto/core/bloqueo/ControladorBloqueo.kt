@@ -138,8 +138,16 @@ class ControladorBloqueo(
     @Synchronized
     fun registros(): List<RegistroAcceso> = almacen.listarRegistros()
 
+    /** Borra el registro de accesos pidiendo el PIN (igual que desactivar): quien tome el teléfono no puede borrar sus huellas. */
     @Synchronized
-    fun borrarRegistros() = almacen.borrarRegistros()
+    fun borrarRegistros(pin: String): ResultadoOperacion {
+        val c = almacen.leerConfiguracion()
+        if (c == null || !c.activado) return ResultadoOperacion.Rechazado("El bloqueo no está activado.")
+        val resultado = comprobarOperacion(pin)
+        if (resultado != null) return resultado
+        almacen.borrarRegistros()
+        return ResultadoOperacion.Hecho
+    }
 
     private fun validarNuevo(pin: String, repetido: String): ResultadoOperacion.Rechazado? {
         ValidadorPin.validar(pin)?.let { return ResultadoOperacion.Rechazado(it) }
