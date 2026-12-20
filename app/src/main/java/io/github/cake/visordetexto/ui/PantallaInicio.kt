@@ -81,10 +81,7 @@ fun PantallaInicio(
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp)) {
         // K-52: el logo arriba, centrado, en lugar de la leyenda de abajo.
         Spacer(modifier = Modifier.height(24.dp))
-        LogoGafas(
-            modifier = Modifier.align(Alignment.CenterHorizontally).size(width = 96.dp, height = 48.dp),
-            color = MaterialTheme.colorScheme.primary,
-        )
+        LogoGafas(modifier = Modifier.align(Alignment.CenterHorizontally).size(width = 128.dp, height = 56.dp))
         Spacer(modifier = Modifier.height(20.dp))
         Button(
             onClick = alAbrir,

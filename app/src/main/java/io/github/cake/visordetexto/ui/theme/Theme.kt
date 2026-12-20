@@ -8,6 +8,8 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
 
 /**
@@ -72,6 +74,21 @@ private const val DYNAMIC_COLOR = false
 @Composable
 fun esTemaOscuro(tema: Tema): Boolean = esOscuro(tema, isSystemInDarkTheme())
 
+/** K-53: aspecto visual efectivo (SISTEMA ya resuelto a CAFE u OSCURO), para elegir recursos por tema. */
+enum class Apariencia { CAFE, CLARO, OSCURO, NEGRO }
+
+/** K-53: misma regla que [paletaDe]: SISTEMA usa Oscuro si el sistema está oscuro y Café si no. */
+fun aparienciaDe(tema: Tema, sistemaOscuro: Boolean): Apariencia = when (tema) {
+    Tema.SISTEMA -> if (sistemaOscuro) Apariencia.OSCURO else Apariencia.CAFE
+    Tema.CAFE -> Apariencia.CAFE
+    Tema.CLARO -> Apariencia.CLARO
+    Tema.OSCURO -> Apariencia.OSCURO
+    Tema.NEGRO -> Apariencia.NEGRO
+}
+
+/** K-53: apariencia vigente dentro de [VisorDeTextoTheme]. */
+val LocalApariencia = staticCompositionLocalOf { Apariencia.CAFE }
+
 /**
  * Tema de la app (K-35, ampliado en K-47). El color dinámico de Android 12+ queda DESACTIVADO siempre: si no, los
  * colores del sistema anularían las paletas. Por eso no hay parámetro dynamicColor ni se
@@ -84,10 +101,12 @@ fun VisorDeTextoTheme(
 ) {
     val sistemaOscuro = isSystemInDarkTheme()
     val oscuro = esOscuro(tema, sistemaOscuro)
-    MaterialTheme(
-        colorScheme = esquemaDe(paletaDe(tema, sistemaOscuro), oscuro),
-        typography = Typography,
-        shapes = Formas,
-        content = content,
-    )
+    CompositionLocalProvider(LocalApariencia provides aparienciaDe(tema, sistemaOscuro)) {
+        MaterialTheme(
+            colorScheme = esquemaDe(paletaDe(tema, sistemaOscuro), oscuro),
+            typography = Typography,
+            shapes = Formas,
+            content = content,
+        )
+    }
 }

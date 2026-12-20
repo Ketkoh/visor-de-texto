@@ -92,7 +92,20 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 | Fija | 20-12 | K-09 licencias (incluye OFL de Atkinson), K-32 informe técnico |
 | Recortado | — | Imágenes y estilos de DOCX, colores de sintaxis, "Extraer todo" |
 
-### K-51 y K-52: "Acerca de" y pulido visual, ramas listas en cadena (20-12; falta el PR de Camilo)
+### Iteración final (decidida por Camilo el 20-12, sin esperar la respuesta del profesor sobre el login)
+Orden: K-53 ícono y logo con las ilustraciones del equipo → imágenes dentro de DOCX (con tope de tamaño y sin cargar imágenes externas) → EPUB si alcanza → marca en main de la versión sin login → bloqueo local (PIN o huella, SQLite del sistema, opcional y apagado por defecto) en rama propia. El login con servidor se descarta: rompería "sin Internet".
+
+### K-53: ícono y logo con imágenes, rama lista (20-12; falta el PR de Camilo)
+| Tarjeta | Rama @ commit | Contenido | Verificación |
+|---|---|---|---|
+| K-53 imágenes | k-53-imagenes (sobre main 2a383c0) | Ícono adaptativo con 3 capas PNG (fondo café, gafas crema al 56 % del ancho, silueta blanca para íconos temáticos); íconos PNG para Android 7 en 5 densidades; logo del inicio y "Acerca de" por apariencia (Café, Claro, Oscuro, Negro; Sistema sigue al teléfono) mediante `LocalApariencia`. Fuentes en `arte/fuentes` y generador reproducible `arte/generar_iconos.ps1` (System.Drawing, Windows). Inventario de licencias actualizado | N1: 972 / 11 / 0; instrumentadas 130 / 1 / 0 (suite completa en emulator-5554). N2: revisor Opus, APROBAR; regeneró los 17 archivos y salieron idénticos byte a byte; menores corregidos (inventario, comentario del script, prueba de mipmap-anydpi*) |
+
+- Peso: +0,6 MB al APK (12,94 MB), +2,0 MB al repo (1,43 MB son fuentes). Sugerencia no aplicada: logos en WebP (−0,34 MB).
+- Captura N1 en emulador: inicio en tema Café y cajón de apps. Los otros 3 temas solo están cubiertos por K53_android_logoDelInicioCambiaConElTema.
+
+### K-51 y K-52: fusionadas en main (2a383c0, PR #53 y #54)
+
+### K-51 y K-52: detalle de ramas (histórico)
 | Tarjeta | Rama @ commit | Contenido | Verificación |
 |---|---|---|---|
 | K-51 Acerca de | k-51-acerca-de @ bdc704a (sobre main c3f7122) | Pantalla "Acerca de" desde el inicio: versión, licencia AGPL, componentes con su licencia y visor de textos de licencia (Apache-2.0 y BSD-2-Clause agregados a `assets/licencias/`) | N1: 957 pruebas / 11 saltadas / 0 fallos; 5 instrumentadas en emulador. Manifiesto y gradle sin cambios |

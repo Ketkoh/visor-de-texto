@@ -154,7 +154,7 @@ private fun ContenidoAcercaDe(alVerLicencia: (String) -> Unit, snackbar: Snackba
     ) {
         // K-52: encabezado con el logo y el nombre centrados.
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            LogoGafas(modifier = Modifier.size(width = 112.dp, height = 56.dp), color = MaterialTheme.colorScheme.primary)
+            LogoGafas(modifier = Modifier.size(width = 128.dp, height = 56.dp))
             Spacer(Modifier.height(8.dp))
             Text("Visor de Texto", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("acerca_nombre"))
             Text(
