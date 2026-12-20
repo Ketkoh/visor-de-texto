@@ -90,7 +90,7 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 | 5 | 19-12 | Interfaz: inicio con recientes, barras que se ocultan con un toque, herramientas opacas con motivo, "(i)", "Información detallada", temas Café/Claro/Oscuro/Negro/Sistema, fuentes (Atkinson Hyperlegible, OFL), código con números de línea, frase de RTF |
 | 6 | 19–20-12, si la ola 5 queda limpia | ZIP navegable (extracción a cacheDir con tope por archivo, un nivel, guardar un archivo por SAF) y HTML en WebView aislado (sin JS, sin acceso a archivos, sin cargas) |
 | Fija | 20-12 | K-09 licencias (incluye OFL de Atkinson), K-32 informe técnico |
-| Recortado | — | Imágenes y estilos de DOCX, colores de sintaxis, "Extraer todo" |
+| Recortado | — | Estilos de DOCX (las imágenes se recuperan en K-54), colores de sintaxis, "Extraer todo" |
 
 ### Iteración final (decidida por Camilo el 20-12, sin esperar la respuesta del profesor sobre el login)
 Orden: K-53 ícono y logo con las ilustraciones del equipo → imágenes dentro de DOCX (con tope de tamaño y sin cargar imágenes externas) → EPUB si alcanza → marca en main de la versión sin login → bloqueo local (PIN o huella, SQLite del sistema, opcional y apagado por defecto) en rama propia. El login con servidor se descarta: rompería "sin Internet".
@@ -98,10 +98,18 @@ Orden: K-53 ícono y logo con las ilustraciones del equipo → imágenes dentro 
 ### K-53: ícono y logo con imágenes, rama lista (20-12; falta el PR de Camilo)
 | Tarjeta | Rama @ commit | Contenido | Verificación |
 |---|---|---|---|
-| K-53 imágenes | k-53-imagenes (sobre main 2a383c0) | Ícono adaptativo con 3 capas PNG (fondo café, gafas crema al 56 % del ancho, silueta blanca para íconos temáticos); íconos PNG para Android 7 en 5 densidades; logo del inicio y "Acerca de" por apariencia (Café, Claro, Oscuro, Negro; Sistema sigue al teléfono) mediante `LocalApariencia`. Fuentes en `arte/fuentes` y generador reproducible `arte/generar_iconos.ps1` (System.Drawing, Windows). Inventario de licencias actualizado | N1: 972 / 11 / 0; instrumentadas 130 / 1 / 0 (suite completa en emulator-5554). N2: revisor Opus, APROBAR; regeneró los 17 archivos y salieron idénticos byte a byte; menores corregidos (inventario, comentario del script, prueba de mipmap-anydpi*) |
+| K-53 imágenes | k-53-imagenes (sobre main 2a383c0) | Ícono adaptativo con 3 capas PNG (fondo café, gafas crema al 56 % del ancho, silueta blanca para íconos temáticos); íconos PNG para Android 7 en 5 densidades; logo del inicio y "Acerca de" por apariencia (Café, Claro, Oscuro, Negro; Sistema sigue al teléfono) mediante `LocalApariencia`. Fuentes en `arte/fuentes` y generador reproducible `arte/generar_iconos.ps1` (System.Drawing, Windows). Inventario de licencias actualizado | N1: 972 en total = 961 pasan + 11 omitidas, 0 fallos (corregido el 20-12: antes se anotó "972 pasan"); instrumentadas 130 / 1 / 0 (suite completa en emulator-5554). N2: revisor Opus, APROBAR; regeneró los 17 archivos y salieron idénticos byte a byte; menores corregidos (inventario, comentario del script, prueba de mipmap-anydpi*) |
 
 - Peso: +0,6 MB al APK (12,94 MB), +2,0 MB al repo (1,43 MB son fuentes). Sugerencia no aplicada: logos en WebP (−0,34 MB).
 - Captura N1 en emulador: inicio en tema Café y cajón de apps. Los otros 3 temas solo están cubiertos por K53_android_logoDelInicioCambiaConElTema.
+
+### K-54: imágenes incrustadas en DOCX, rama lista (20-12; publicar DESPUÉS de K-53)
+| Tarjeta | Rama @ commit | Contenido | Verificación |
+|---|---|---|---|
+| K-54 imágenes DOCX | k-54-imagenes-docx (sobre k-53-imagenes 8bd8dc6; commits a8428a4, 91d2d3a y el de coordinación) | La vista de lectura muestra las imágenes guardadas dentro del DOCX (PNG, JPEG, GIF, BMP, WebP, reconocidas por firma). Topes como reducción de riesgo: 8 MiB por imagen, 24 MiB en total, 200 imágenes, lado ≤ 10 000 px y ≤ 40 MP; se decodifica a lo sumo a 2048 px, fuera del hilo principal, 2 a la vez, con caché de hasta 32 MiB que no retiene los bytes. Las externas o vinculadas nunca se cargan (aviso "la app no descarga nada"); rutas fuera de `word/media/` o que escapan del paquete no se leen. Lo que no se puede mostrar queda como "[Imagen: …]" con aviso | N1: unidad 1001 en total = 990 pasan + 11 omitidas, 0 fallos (+29 pruebas K54); instrumentadas: suite completa 133 / 0 fallos en emulator-5554 (antes de las correcciones) y K54 + K44 7 / 0 fallos después. N2: revisor Opus, APROBAR CON CAMBIOS sin bloqueantes; corregidos caché, paralelismo, rechazo por dimensiones, texto del aviso y 5 pruebas más |
+
+- Fuera de alcance (pendiente): DOCX a PDF sigue con "[Imagen: …]"; ODT, PPTX y ODP sin imágenes; sin orientación EXIF (una foto de teléfono puede verse girada); sin zoom.
+- Muestra para la prueba manual: `app\build\k54\k54_prueba_imagenes.docx` (también copiada al emulador en Descargas): logo café incrustado + una imagen externa.
 
 ### K-51 y K-52: fusionadas en main (2a383c0, PR #53 y #54)
 
