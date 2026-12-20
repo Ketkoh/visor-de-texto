@@ -144,7 +144,7 @@ fun lectorPara(formato: FormatoDocumento?): LectorDocumento? = when (formato) {
 /** Mensaje en español para el usuario según el motivo del fallo de lectura. */
 fun mensajeParaError(codigo: CodigoError): String = when (codigo) {
     CodigoError.DANADO -> "El archivo está dañado o no se pudo leer"
-    CodigoError.CIFRADO -> "El archivo está protegido con contraseña"
+    CodigoError.CIFRADO -> "El archivo está protegido (contraseña o DRM) y no se puede abrir"
     CodigoError.LIMITE_EXCEDIDO -> "El archivo supera los límites de la aplicación"
     CodigoError.NO_SOPORTADO -> "Formato no compatible"
 }

@@ -27,6 +27,8 @@ class K55EpubIntegracionTest {
     private fun epub(mimetype: String = "application/epub+zip") =
         zip("mimetype" to mimetype, "META-INF/container.xml" to "<container/>", "OEBPS/c.xhtml" to "<html/>")
 
+    private fun sinContainer(mimetype: String) = zip("mimetype" to mimetype, "OEBPS/c.xhtml" to "<html/>")
+
     private fun porContenido(b: ByteArray): FormatoDocumento? = detectarFormatoZip(ByteArrayInputStream(b), Limites())
 
     // ---- A1: detección ----
@@ -38,10 +40,36 @@ class K55EpubIntegracionTest {
     }
 
     @Test
+    fun K55_c4_containerXmlSinMimetypeEsEpubPeroNoSobreOtrasMarcas() {
+        // Sin mimetype: marca débil.
+        assertEquals(FormatoDocumento.EPUB, porContenido(zip("META-INF/container.xml" to "<c/>", "OEBPS/a.xhtml" to "<html/>")))
+        // Con mimetype que no es EPUB ni ODF: sigue valiendo la marca débil.
+        assertEquals(FormatoDocumento.EPUB, porContenido(zip("mimetype" to "x/y", "META-INF/container.xml" to "<c/>")))
+        // Marcas fuertes de otros formatos ganan, en cualquier orden.
+        assertEquals(FormatoDocumento.DOCX, porContenido(zip("META-INF/container.xml" to "<c/>", "word/document.xml" to "<a/>")))
+        assertEquals(FormatoDocumento.DOCX, porContenido(zip("word/document.xml" to "<a/>", "META-INF/container.xml" to "<c/>")))
+        assertEquals(FormatoDocumento.XLSX, porContenido(zip("META-INF/container.xml" to "<c/>", "xl/workbook.xml" to "<a/>")))
+        assertEquals(
+            FormatoDocumento.ODT,
+            porContenido(zip("META-INF/container.xml" to "<c/>", "mimetype" to "application/vnd.oasis.opendocument.text")),
+        )
+        // Un ZIP normal sigue siendo ZIP.
+        assertEquals(FormatoDocumento.ZIP, porContenido(zip("a.txt" to "x", "META-INF/otro.xml" to "<c/>")))
+    }
+
+    @Test
+    fun K55_c2_mensajeDeCifradoMencionaContrasenaYDrm() {
+        assertEquals(
+            "El archivo está protegido (contraseña o DRM) y no se puede abrir",
+            io.github.cake.visordetexto.core.documento.mensajeParaError(io.github.cake.visordetexto.core.documento.CodigoError.CIFRADO),
+        )
+    }
+
+    @Test
     fun K55_deteccion_mimetypeDistintoOInexactoNoEsEpub() {
-        assertEquals(FormatoDocumento.ZIP, porContenido(epub("application/epub+zipx")))
-        assertEquals(FormatoDocumento.ZIP, porContenido(epub("application/epub")))
-        assertEquals(FormatoDocumento.ZIP, porContenido(epub("text/plain")))
+        assertEquals(FormatoDocumento.ZIP, porContenido(sinContainer("application/epub+zipx")))
+        assertEquals(FormatoDocumento.ZIP, porContenido(sinContainer("application/epub")))
+        assertEquals(FormatoDocumento.ZIP, porContenido(sinContainer("text/plain")))
     }
 
     @Test

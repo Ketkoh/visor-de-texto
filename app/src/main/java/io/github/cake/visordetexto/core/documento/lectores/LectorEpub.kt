@@ -20,6 +20,13 @@ import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
 
 /**
+ * Tope local (K-55) de la suma de bytes de texto que [LectorEpub] guarda en memoria (container, OPF,
+ * encryption y documentos xhtml, html, htm, xml): 64 MiB. Al superarlo la lectura da LIMITE_EXCEDIDO.
+ * Va aparte de [io.github.cake.visordetexto.core.documento.Limites] y es una reducción de riesgo.
+ */
+const val MAX_BYTES_TEXTO_EPUB: Long = 64L * 1024 * 1024
+
+/**
  * Lector de EPUB 2 y 3 sin DRM (K-55). Usa solo el JDK (ZIP y SAX) y reutiliza [LectorHtml] para los capítulos.
  *
  * Recorre el ZIP una sola vez con [ZipSeguro] (mismos límites que DOCX), localiza el OPF con
@@ -31,7 +38,7 @@ import org.xml.sax.helpers.DefaultHandler
  * Un libro con DRM (`META-INF/encryption.xml` que cifra algo más que fuentes ofuscadas) no se abre:
  * devuelve [CodigoError.CIFRADO]. No cierra la entrada y no lanza excepciones por contenido malo.
  */
-class LectorEpub : LectorDocumento {
+class LectorEpub(private val maxBytesTexto: Long = MAX_BYTES_TEXTO_EPUB) : LectorDocumento {
     override val formatos: Set<FormatoDocumento> = setOf(FormatoDocumento.EPUB)
 
     override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura =
@@ -73,12 +80,21 @@ class LectorEpub : LectorDocumento {
         var omitidos = 0
         var leidos = 0
         var truncado = false
+        // K-55 (C1): cada ruta del spine se analiza una sola vez (los itemref repetidos se ignoran) y el total
+        // de bytes analizados por LectorHtml no supera el tope de texto.
+        val rutasVistas = HashSet<String>()
+        var bytesAnalizados = 0L
         for (cap in capitulos) {
             val rutaCap = cap?.ruta
+            if (rutaCap != null && !rutasVistas.add(rutaCap)) continue
             val bytes = if (cap == null || rutaCap == null || !esTipoHtml(cap.tipo)) null else paquete.contenidos[rutaCap]
             if (rutaCap == null || bytes == null || tieneSubconjuntoDtd(bytes)) {
                 omitidos++
                 continue
+            }
+            bytesAnalizados += bytes.size
+            if (bytesAnalizados > maxBytesTexto) {
+                return ResultadoLectura.Error(CodigoError.LIMITE_EXCEDIDO, "El texto del libro supera el máximo permitido")
             }
             val reserva = if (bloques.isEmpty()) 0 else 1
             val restante = limites.maxBloques - bloques.size - reserva
@@ -103,7 +119,7 @@ class LectorEpub : LectorDocumento {
                 bloques.addAll(doc.bloques)
             }
             for (a in doc.avisos) {
-                if (a.codigo == CodigoAviso.LIMITE_ALCANZADO && a.detalle.contains("máximo de bloques")) {
+                if (a.codigo == CodigoAviso.LIMITE_ALCANZADO && a.detalle == DETALLE_MAX_BLOQUES_HTML) {
                     truncado = true
                 } else {
                     avisos.putIfAbsent(a.detalle, a)
@@ -174,13 +190,20 @@ class LectorEpub : LectorDocumento {
         val medios = HashMap<String, ByteArray>()
         val descartados = HashSet<String>()
         var totalImagenes = 0L
+        var totalTexto = 0L
         while (true) {
             val nombre = zs.siguiente() ?: break
             nombres.add(nombre)
             if (nombre.endsWith("/")) continue
             val extension = nombre.substringAfterLast('.', "").lowercase()
             if (nombre == CONTENEDOR || nombre == ENCRIPTACION || extension in EXTENSIONES_TEXTO) {
-                if (nombre !in contenidos) contenidos[nombre] = zs.leer()
+                if (nombre !in contenidos) {
+                    // K-55 (C3): tope local de texto guardado en memoria; leerAcotado no guarda más que el resto permitido.
+                    val datos = zs.leerAcotado((maxBytesTexto - totalTexto).coerceAtLeast(0L))
+                        ?: throw ErrorLectura(CodigoError.LIMITE_EXCEDIDO, "El texto del libro supera el máximo permitido")
+                    contenidos[nombre] = datos
+                    totalTexto += datos.size
+                }
             } else if (extension in EXTENSIONES_IMAGEN && nombre !in medios && nombre !in descartados) {
                 val restante = limites.maxBytesImagenesTotal - totalImagenes
                 if (medios.size >= limites.maxImagenes || restante <= 0) {

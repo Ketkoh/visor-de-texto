@@ -443,9 +443,46 @@ class K55EpubTest {
         val b = epubConImagenes("<p><img src=\"img/x.png\" alt=\"foto\"/></p><p>fin</p>")
         val copia = b.copyOf()
         val d = exito(leer(b))
-        ByteArrayOutputStream().also { EscritorTxt().escribir(d, it) }
-        ByteArrayOutputStream().also { EscritorMarkdown().escribir(d, it) }
+        val txt = ByteArrayOutputStream().also { EscritorTxt().escribir(d, it) }.toString("UTF-8")
+        val md = ByteArrayOutputStream().also { EscritorMarkdown().escribir(d, it) }.toString("UTF-8")
+        assertTrue(txt, txt.contains("[Imagen: foto]") && txt.contains("fin"))
+        assertTrue(md, md.contains("*[Imagen: foto]*") && md.contains("fin"))
+        // Dos capítulos: el texto de ambos llega al TXT.
+        val dos = exito(leer(epubMinimo()))
+        val txt2 = ByteArrayOutputStream().also { EscritorTxt().escribir(dos, it) }.toString("UTF-8")
+        assertTrue(txt2.indexOf("Texto uno") in 0 until txt2.indexOf("Texto dos."))
         assertTrue(copia.contentEquals(b))
+    }
+
+    // ---- correcciones de revisión (C1, C3) ----
+
+    @Test
+    fun K55_c1_itemrefRepetidosSeLeenUnaSolaVez() {
+        val o = opf(listOf(Item("a", "a.xhtml")), List(5000) { "a" })
+        val inicio = System.nanoTime()
+        val d = exito(leer(epubDe("c.opf", o, par("a.xhtml", xhtml("<p>Una vez</p>")))))
+        assertEquals(listOf("Una vez"), textos(d))
+        assertTrue(d.avisos.isEmpty())
+        assertTrue("tardó demasiado", (System.nanoTime() - inicio) < 5_000_000_000L)
+    }
+
+    @Test
+    fun K55_c3_topeLocalDeTextoDaLimiteExcedido() {
+        val o = opf(listOf(Item("a", "a.xhtml"), Item("b", "b.xhtml")), listOf("a", "b"))
+        val b = epubDe("c.opf", o, par("a.xhtml", xhtml("<p>" + "x ".repeat(500) + "</p>")), par("b.xhtml", xhtml("<p>" + "y ".repeat(500) + "</p>")))
+        val e = error(LectorEpub(maxBytesTexto = 1500).leer(flujo(b), Limites()))
+        assertEquals(CodigoError.LIMITE_EXCEDIDO, e.codigo)
+        assertTrue(e.detalle.contains("texto del libro"))
+        // Con el tope por defecto el mismo libro se lee.
+        assertEquals(2, textos(exito(leer(b))).size)
+        assertEquals(64L * 1024 * 1024, MAX_BYTES_TEXTO_EPUB)
+    }
+
+    @Test
+    fun K55_c3_topeLocalTambienAcotaLaSumaDeLosDocumentosGuardados() {
+        val o = opf(listOf(Item("a", "a.xhtml")), listOf("a"))
+        val b = epubDe("c.opf", o, par("a.xhtml", xhtml("<p>ok</p>")), par("extra/grande.xml", "z".repeat(5000)))
+        assertEquals(CodigoError.LIMITE_EXCEDIDO, error(LectorEpub(maxBytesTexto = 2000).leer(flujo(b), Limites())).codigo)
     }
 
     // ---- A10: imágenes ----

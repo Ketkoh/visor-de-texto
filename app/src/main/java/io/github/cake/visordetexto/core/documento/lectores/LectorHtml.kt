@@ -64,6 +64,9 @@ class LectorHtml : LectorDocumento {
     }
 }
 
+/** Detalle del aviso que [LectorHtml] emite al cortar por [Limites.maxBloques]; [LectorEpub] lo reconoce por igualdad (K-55). */
+internal const val DETALLE_MAX_BLOQUES_HTML = "El documento se cortó al alcanzar el máximo de bloques"
+
 /** Conjuntos de nombres de etiqueta que usa [ConstructorHtml]. */
 private object EtiquetasHtml {
     /** Etiquetas que cortan párrafo y no producen nada propio. */
@@ -293,7 +296,7 @@ private class ConstructorHtml(
             )
         }
         if (truncado) {
-            avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, "El documento se cortó al alcanzar el máximo de bloques"))
+            avisos.add(Aviso(CodigoAviso.LIMITE_ALCANZADO, DETALLE_MAX_BLOQUES_HTML))
         }
         return Documento(Metadatos(FormatoDocumento.HTML, titulo), raiz, avisos)
     }

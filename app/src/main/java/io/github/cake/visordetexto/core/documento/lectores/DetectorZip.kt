@@ -27,8 +27,10 @@ fun detectarFormatoZip(entrada: InputStream, limites: Limites): FormatoDocumento
     try {
         val zip = ZipSeguro(entrada, limites)
         var resultado: FormatoDocumento? = null
+        var marcaDebilEpub = false
         while (resultado == null) {
             when (zip.siguiente() ?: break) {
+                "META-INF/container.xml" -> marcaDebilEpub = true
                 "word/document.xml" -> resultado = FormatoDocumento.DOCX
                 "xl/workbook.xml" -> resultado = FormatoDocumento.XLSX
                 "ppt/presentation.xml" -> resultado = FormatoDocumento.PPTX
@@ -46,7 +48,8 @@ fun detectarFormatoZip(entrada: InputStream, limites: Limites): FormatoDocumento
         }
         // Recorrido completo sin marcas: ZIP genérico, pero solo si hubo entradas (sin ellas no se
         // distingue un ZIP vacío de bytes que no son un ZIP).
-        resultado ?: if (zip.cantidadEntradas > 0) FormatoDocumento.ZIP else null
+        // K-55: container.xml es una marca débil de EPUB (sirve si el mimetype falta o no es la primera entrada).
+        resultado ?: if (marcaDebilEpub) FormatoDocumento.EPUB else if (zip.cantidadEntradas > 0) FormatoDocumento.ZIP else null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
