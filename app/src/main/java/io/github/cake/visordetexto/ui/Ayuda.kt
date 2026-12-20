@@ -210,7 +210,9 @@ const val ACCION_ABRIR = "Abrir"
 
 /**
  * K-52: true si tras este mensaje conviene ofrecer "Abrir": fue un guardado correcto ("Guardado como…"),
- * no hay un aviso que mostrar con "Ver" (tiene prioridad) y se conoce el destino.
+ * no hay un aviso escondido que mostrar con "Ver" (tiene prioridad) y se conoce el destino.
+ * En modo "Información detallada" el aviso ya va completo en el propio texto ("Guardado como X. <aviso>",
+ * sin detalle), así que no queda nada escondido y también se ofrece "Abrir".
  */
 fun ofreceAbrirGuardado(texto: String, detalle: String?, hayDestino: Boolean): Boolean =
     hayDestino && detalle == null && texto.startsWith("Guardado como")

@@ -82,7 +82,7 @@ object TextosAyuda {
             "Esta herramienta detecta esos patrones y muestra el texto corregido, solo en archivos TXT y documentos que se muestran con formato. " +
             "En un TXT se guarda una copia reparada como archivo nuevo. " +
             "En los demás documentos se corrige lo que se ve en pantalla y se puede deshacer, y para guardar esa versión se usa Convertir; en ningún caso se modifica el archivo original. " +
-            "Solo corrige una secuencia si el resultado cae en bloques de caracteres plausibles; es un criterio conservador.",
+            "Solo corrige una secuencia si el resultado cae en bloques de caracteres plausibles; es un criterio conservador, no infalible.",
         limites = listOf(
             "En un TXT, el archivo se lee como UTF-8: si estaba en otra codificación, algunos caracteres pueden perderse en la copia.",
             "No repara fragmentos pegados a un carácter ya correcto.",
@@ -227,7 +227,8 @@ object TextosAyuda {
     val VISTA_PAGINA_HTML = Ayuda(
         titulo = "Vista de página",
         corto = "Muestra el HTML con su diseño original, sin ejecutar scripts ni cargar nada de Internet.",
-        detalle = "La vista de página usa el componente web del sistema con JavaScript desactivado, sin acceso a los archivos del dispositivo y sin cargas externas: " +
+        detalle = "La página se ve como la diseñó su autor, con el tamaño de letra de los ajustes. " +
+            "La vista de página usa el componente web del sistema con JavaScript desactivado, sin acceso a los archivos del dispositivo y sin cargas externas: " +
             "las imágenes, estilos y fuentes que vienen de fuera no se descargan, y solo se muestran los que van incrustados en el propio archivo. " +
             "Los enlaces no se abren solos: al tocar uno, la aplicación muestra la dirección completa y pregunta si quieres copiarla o abrirla en otra app. " +
             "Esto es reducción de riesgo, no una garantía: el componente web del sistema puede tener fallos propios y conviene mantenerlo actualizado.",

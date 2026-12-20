@@ -600,12 +600,12 @@ private fun VisorApp(
 
     // K-52: destino del último guardado correcto, para la acción "Abrir" del mensaje.
     var ultimoGuardado by remember { mutableStateOf<Uri?>(null) }
-    val abrirGuardado: () -> Unit = { ultimoGuardado?.let { onAbrirUri(it, OrigenApertura.SELECTOR, 0L) } }
+    // Se captura el destino al mostrar el mensaje: si después se guarda otro archivo, "Abrir" sigue abriendo este.
+    val accionAbrir: () -> (() -> Unit)? = { ultimoGuardado?.let { u -> { onAbrirUri(u, OrigenApertura.SELECTOR, 0L) } } }
     val guardarDocumento = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
-            ultimoGuardado = uri
             recordarDestino(uri)
-            conDestinoProtegido(uri, {}) { documentoVm.guardar(it, guardarConversion.value) }
+            conDestinoProtegido(uri, {}) { ultimoGuardado = uri; documentoVm.guardar(it, guardarConversion.value) }
         }
     }
     var avisoPdfVisible by rememberSaveable { mutableStateOf(false) }
@@ -628,7 +628,7 @@ private fun VisorApp(
     LaunchedEffect(mensajeDoc) {
         mensajeDoc?.let {
             val detalle = documentoVm.detalleMensaje.value
-            mostrarMensajeGuardado(snackbar, it, detalle, ultimoGuardado?.let { abrirGuardado })?.let { d -> detalleGuardado = d }
+            mostrarMensajeGuardado(snackbar, it, detalle, accionAbrir())?.let { d -> detalleGuardado = d }
             documentoVm.mensajeMostrado()
         }
     }
@@ -650,16 +650,14 @@ private fun VisorApp(
     val estadoBloques = rememberLazyListState()
     val guardarReparado = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
-            ultimoGuardado = uri
             recordarDestino(uri)
-            conDestinoProtegido(uri, {}) { documentoVm.repararTxt(it) }
+            conDestinoProtegido(uri, {}) { ultimoGuardado = uri; documentoVm.repararTxt(it) }
         }
     }
     val guardarCopiaSinMetadatos = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
-            ultimoGuardado = uri
             recordarDestino(uri)
-            conDestinoProtegido(uri, {}) { metadatosVm.guardarCopia(it) }
+            conDestinoProtegido(uri, {}) { ultimoGuardado = uri; metadatosVm.guardarCopia(it) }
         }
     }
     // K-ola6 (Z3): copia de un archivo del ZIP; el selector se lanza una sola vez por copia pendiente.
@@ -683,14 +681,16 @@ private fun VisorApp(
         mensajeZip?.let {
             snackbar.currentSnackbarData?.dismiss()
             // El Snackbar va en otro alcance: mensajeMostrado() cambia la clave y cancelaría la espera de "Abrir".
-            alcance.launch { mostrarMensajeGuardado(snackbar, it, null, ultimoGuardado?.let { abrirGuardado }) }
+            // Efecto aceptado: tras una rotación este mensaje ya no se repite.
+            val abrir = accionAbrir()
+            alcance.launch { mostrarMensajeGuardado(snackbar, it, null, abrir) }
             zipVm.mensajeMostrado()
         }
     }
     LaunchedEffect(mensajeMetadatos) {
         mensajeMetadatos?.let {
             val detalle = metadatosVm.detalleMensaje.value
-            mostrarMensajeGuardado(snackbar, it, detalle, ultimoGuardado?.let { abrirGuardado })?.let { d -> detalleGuardado = d }
+            mostrarMensajeGuardado(snackbar, it, detalle, accionAbrir())?.let { d -> detalleGuardado = d }
             metadatosVm.mensajeMostrado()
         }
     }

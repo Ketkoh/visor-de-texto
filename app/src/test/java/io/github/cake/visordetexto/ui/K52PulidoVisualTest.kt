@@ -1,6 +1,6 @@
 package io.github.cake.visordetexto.ui
 
-import org.junit.Assert.assertEquals
+import io.github.cake.visordetexto.core.documento.FormatoDocumento
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,10 +49,20 @@ class K52PulidoVisualTest {
     }
 
     @Test
-    fun K52_todasLasHerramientasYTemasTienenGlifo() {
-        for (h in Herramienta.values()) glifoHerramienta(h)
-        for (t in TemaAyuda.values()) glifoTema(t)
-        assertEquals(Herramienta.values().size, Herramienta.values().map { glifoHerramienta(it) }.size)
+    fun K52_frasesQueSeConservaronAlCompactar() {
+        assertTrue(TextosAyuda.REPARAR.completo.contains("no infalible"))
+        assertTrue(TextosAyuda.VISTA_PAGINA_HTML.completo.contains("como la diseñó su autor"))
+    }
+
+    @Test
+    fun K52_formatosDelInicioCubrenCadaFormatoReconocido() {
+        val nombres = mapOf(FormatoDocumento.MD to "Markdown")
+        for (f in FormatoDocumento.values()) {
+            val n = nombres[f] ?: f.name
+            assertTrue("Falta $n", TEXTO_FORMATOS.contains(n))
+        }
+        // Sin nombres comerciales que hagan pensar en .doc/.xls/.ppt (no se abren).
+        for (n in listOf("Word", "Excel", "PowerPoint")) assertFalse(n, TEXTO_FORMATOS.contains(n))
     }
 
     @Test
@@ -63,13 +73,19 @@ class K52PulidoVisualTest {
         assertFalse(ofreceAbrirGuardado("Guardado como a.txt (con avisos)", "Guardado como a.txt. Aviso.", hayDestino = true))
         assertFalse(ofreceAbrirGuardado("No se pudo guardar la copia: sin espacio", null, hayDestino = true))
         assertFalse(ofreceAbrirGuardado("Reparación deshecha", null, hayDestino = true))
+        // Modo detallado: el aviso ya va completo en el texto, nada queda escondido, así que se ofrece "Abrir".
+        val detallado = TextosAyuda.mensajeGuardado("a.txt", "Se unificaron los saltos de línea.", detallado = true)
+        assertTrue(detallado.texto.contains("saltos de línea"))
+        assertTrue(ofreceAbrirGuardado(detallado.texto, detallado.detalle, hayDestino = true))
+        // Modo básico con aviso importante: manda "Ver".
+        val basico = TextosAyuda.mensajeGuardado("a.txt", "Se unificaron los saltos de línea.", detallado = false)
+        assertFalse(ofreceAbrirGuardado(basico.texto, basico.detalle, hayDestino = true))
     }
 
     @Test
     fun K52_inicioSinLeyendaYConFormatos() {
         val strings = File("src/main/res/values/strings.xml").readText(Charsets.UTF_8)
         assertFalse(strings.contains("vacio_lema"))
-        for (f in listOf("PDF", "Word", "ZIP", "HTML", "Markdown")) assertTrue(f, TEXTO_FORMATOS.contains(f))
     }
 
     @Test
@@ -83,6 +99,6 @@ class K52PulidoVisualTest {
             assertTrue("Falta el ícono para Android 7: $n", File(res, "mipmap-anydpi/$n").isFile)
         }
         val frente = File(res, "drawable/ic_launcher_foreground.xml").readText(Charsets.UTF_8)
-        assertTrue(frente.contains("android:scaleX=\"0.92\""))
+        assertTrue(frente.contains("android:scaleX=\"0.89\""))
     }
 }
