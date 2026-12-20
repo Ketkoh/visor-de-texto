@@ -1,5 +1,7 @@
 package io.github.cake.visordetexto
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -207,6 +209,8 @@ import io.github.cake.visordetexto.ui.indiceParaRestaurar
 import io.github.cake.visordetexto.ui.digitosNumeroLinea
 import io.github.cake.visordetexto.ui.mimeDe
 import io.github.cake.visordetexto.ui.mostrarMensaje
+import io.github.cake.visordetexto.ui.mostrarMensajeGuardado
+import io.github.cake.visordetexto.ui.DURACION_FUNDIDO_MS
 import io.github.cake.visordetexto.ui.mostrarNumerosDeLinea
 import io.github.cake.visordetexto.ui.nombreConSufijo
 import io.github.cake.visordetexto.ui.nombreTipo
@@ -594,10 +598,14 @@ private fun VisorApp(
         }
     }
 
+    // K-52: destino del último guardado correcto, para la acción "Abrir" del mensaje.
+    var ultimoGuardado by remember { mutableStateOf<Uri?>(null) }
+    // Se captura el destino al mostrar el mensaje: si después se guarda otro archivo, "Abrir" sigue abriendo este.
+    val accionAbrir: () -> (() -> Unit)? = { ultimoGuardado?.let { u -> { onAbrirUri(u, OrigenApertura.SELECTOR, 0L) } } }
     val guardarDocumento = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            conDestinoProtegido(uri, {}) { documentoVm.guardar(it, guardarConversion.value) }
+            conDestinoProtegido(uri, {}) { ultimoGuardado = uri; documentoVm.guardar(it, guardarConversion.value) }
         }
     }
     var avisoPdfVisible by rememberSaveable { mutableStateOf(false) }
@@ -620,7 +628,7 @@ private fun VisorApp(
     LaunchedEffect(mensajeDoc) {
         mensajeDoc?.let {
             val detalle = documentoVm.detalleMensaje.value
-            mostrarMensaje(snackbar, it, detalle)?.let { d -> detalleGuardado = d }
+            mostrarMensajeGuardado(snackbar, it, detalle, accionAbrir())?.let { d -> detalleGuardado = d }
             documentoVm.mensajeMostrado()
         }
     }
@@ -643,18 +651,19 @@ private fun VisorApp(
     val guardarReparado = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            conDestinoProtegido(uri, {}) { documentoVm.repararTxt(it) }
+            conDestinoProtegido(uri, {}) { ultimoGuardado = uri; documentoVm.repararTxt(it) }
         }
     }
     val guardarCopiaSinMetadatos = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
             recordarDestino(uri)
-            conDestinoProtegido(uri, {}) { metadatosVm.guardarCopia(it) }
+            conDestinoProtegido(uri, {}) { ultimoGuardado = uri; metadatosVm.guardarCopia(it) }
         }
     }
     // K-ola6 (Z3): copia de un archivo del ZIP; el selector se lanza una sola vez por copia pendiente.
     val guardarCopiaZip = rememberLauncherForActivityResult(contratoGuardado) { uri ->
         if (uri != null) {
+            ultimoGuardado = uri
             recordarDestino(uri)
             zipVm.guardarCopia(uri)
         } else {
@@ -671,14 +680,17 @@ private fun VisorApp(
     LaunchedEffect(mensajeZip) {
         mensajeZip?.let {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(it)
+            // El Snackbar va en otro alcance: mensajeMostrado() cambia la clave y cancelaría la espera de "Abrir".
+            // Efecto aceptado: tras una rotación este mensaje ya no se repite.
+            val abrir = accionAbrir()
+            alcance.launch { mostrarMensajeGuardado(snackbar, it, null, abrir) }
             zipVm.mensajeMostrado()
         }
     }
     LaunchedEffect(mensajeMetadatos) {
         mensajeMetadatos?.let {
             val detalle = metadatosVm.detalleMensaje.value
-            mostrarMensaje(snackbar, it, detalle)?.let { d -> detalleGuardado = d }
+            mostrarMensajeGuardado(snackbar, it, detalle, accionAbrir())?.let { d -> detalleGuardado = d }
             metadatosVm.mensajeMostrado()
         }
     }
@@ -1113,7 +1125,9 @@ private fun VisorApp(
                 }
             },
             visor = {
-                if (enInicio) {
+                // K-52: fundido corto al pasar del inicio al lector y de vuelta (respeta la escala de animaciones del sistema).
+                Crossfade(targetState = enInicio, animationSpec = tween(DURACION_FUNDIDO_MS), label = "inicioVisor") { mostrarInicio ->
+                if (mostrarInicio) {
                     PantallaInicio(
                         recientes = recientes,
                         alAbrir = { selector.launch(arrayOf("*/*")) },
@@ -1211,6 +1225,7 @@ private fun VisorApp(
                         claveArchivo = uriAbierta?.toString(),
                         alCambiarVisibilidadBarras = { barrasVisiblesAhora = it },
                     )
+                }
                 }
             },
         )

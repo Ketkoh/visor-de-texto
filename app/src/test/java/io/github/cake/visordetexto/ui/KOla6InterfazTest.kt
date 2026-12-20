@@ -156,13 +156,13 @@ class KOla6InterfazTest {
 
     @Test
     fun KOla6_textosDeAyudaHonestos() {
-        val copia = TextosAyuda.de(TemaAyuda.GUARDAR_COPIA_ZIP).detalle
+        val copia = TextosAyuda.de(TemaAyuda.GUARDAR_COPIA_ZIP).completo
         for (s in listOf("memoria temporal", "20 MiB", "se borra al cerrar", "reducción de riesgo", "no una garantía")) assertTrue(s, copia.contains(s))
-        val pagina = TextosAyuda.de(TemaAyuda.VISTA_PAGINA_HTML).detalle
+        val pagina = TextosAyuda.de(TemaAyuda.VISTA_PAGINA_HTML).completo
         for (s in listOf("JavaScript desactivado", "sin acceso a los archivos", "sin cargas externas", "Los enlaces no se abren solos", "reducción de riesgo, no una garantía", "tema oscuro", "fuentes de la aplicación")) {
             assertTrue(s, pagina.contains(s))
         }
-        val explorador = TextosAyuda.de(TemaAyuda.EXPLORADOR_ZIP).detalle
+        val explorador = TextosAyuda.de(TemaAyuda.EXPLORADOR_ZIP).completo
         assertTrue(explorador.contains("solo la carpeta que estás viendo"))
         assertTrue(explorador.contains("Ver como tabla"))
     }
