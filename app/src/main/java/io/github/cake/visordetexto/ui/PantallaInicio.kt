@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,12 @@ fun PantallaInicio(
     modifier: Modifier = Modifier,
 ) {
     var ayudaRecientes by rememberSaveable { mutableStateOf(false) }
+    // K-51: "Acerca de" ocupa el lugar del inicio; Atrás (botón o gesto) vuelve aquí.
+    var acercaDe by rememberSaveable { mutableStateOf(false) }
+    if (acercaDe) {
+        PantallaAcercaDe(alVolver = { acercaDe = false }, modifier = modifier)
+        return
+    }
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp)) {
         Spacer(modifier = Modifier.height(24.dp))
         Button(
@@ -103,6 +110,10 @@ fun PantallaInicio(
                 }
             }
         }
+        TextButton(
+            onClick = { acercaDe = true },
+            modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("boton_acerca_de"),
+        ) { Text("Acerca de") }
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
