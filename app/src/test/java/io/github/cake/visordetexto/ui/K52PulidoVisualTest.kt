@@ -88,17 +88,6 @@ class K52PulidoVisualTest {
         assertFalse(strings.contains("vacio_lema"))
     }
 
-    @Test
-    fun K52_iconoVectorialConCapaMonocromaYSinPlantilla() {
-        val res = File("src/main/res")
-        val webp = res.walkTopDown().filter { it.name.startsWith("ic_launcher") && it.extension == "webp" }.toList()
-        assertTrue("Quedan íconos de plantilla: $webp", webp.isEmpty())
-        for (n in listOf("ic_launcher.xml", "ic_launcher_round.xml")) {
-            val adaptativo = File(res, "mipmap-anydpi-v26/$n").readText(Charsets.UTF_8)
-            assertTrue(adaptativo.contains("@drawable/ic_launcher_monochrome"))
-            assertTrue("Falta el ícono para Android 7: $n", File(res, "mipmap-anydpi/$n").isFile)
-        }
-        val frente = File(res, "drawable/ic_launcher_foreground.xml").readText(Charsets.UTF_8)
-        assertTrue(frente.contains("android:scaleX=\"0.89\""))
-    }
+    // K-53 reemplazó el ícono vectorial de K-52 por la ilustración del equipo: las comprobaciones del ícono
+    // (sin plantilla, capa monocroma, Android 7, zona segura) están ahora en K53ImagenesTest.
 }
