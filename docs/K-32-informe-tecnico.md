@@ -2,7 +2,7 @@
 
 - **Corte:** 20-12-2026, sobre main `5987e77` (PR #50). Entrega: 21-12-2026.
 - **Equipo:** Camilo y Kevin, con asistencia de IA (coordinador, implementadores y revisores; ver la sección 7).
-- **Licencia del proyecto:** GNU AGPL-3.0. Inventario de terceros en `docs/INVENTARIO_LICENCIAS.md`.
+- **Licencia del proyecto:** GNU AGPL-3.0. Inventario de terceros en `docs/INVENTARIO_LICENCIAS.md` (K-09c: 104 artefactos en la app distribuida, 103 Apache-2.0 y 1 BSD-2-Clause; ninguno incompatible). El APK lleva los textos completos de la AGPL-3.0 y de la OFL-1.1 de la fuente en `assets/licencias/`.
 - **Fuente de las cifras:** corridas de Gradle y `git` hechas por el coordinador; el detalle por ola está en `docs/COORDINACION.md`. Cada afirmación indica su nivel de evidencia: N0 = prueba manual informada por el equipo; N1 = pruebas automáticas con resultado en texto; N2 = revisión por otra IA con veredicto por criterio.
 
 ## 1. Qué es
