@@ -1,15 +1,19 @@
-# Inventario de licencias y dependencias de terceros (K-09 / K-09b)
+# Inventario de licencias y dependencias de terceros (K-09 / K-09b / K-09c)
 
 > **Aviso importante:** Este documento **no constituye asesoría legal**. Es un inventario técnico de **reducción de riesgo** para verificar la trazabilidad y compatibilidad de los componentes de terceros utilizados en **Visor de Texto** respecto a la licencia del proyecto (**GNU Affero General Public License v3.0 — `AGPL-3.0`**).
+
+Estado verificado en K-09c sobre `main` en el commit `5987e77` (20-12-2026). Las versiones salen de `.\gradlew.bat :app:dependencies --configuration <conf> --no-daemon`.
 
 ---
 
 ## Tabla de artefactos y licencias
 
-- **Artefactos distintos resueltos por Gradle (A2):** **130** (`103` en `releaseRuntimeClasspath` con alcance `app` + `9` adicionales en `debugUnitTestRuntimeClasspath` con alcance `pruebas` + `18` adicionales en `debugAndroidTestRuntimeClasspath` con alcance `pruebas`).
+- **Artefactos distintos resueltos por Gradle:** **131** = `104` en `releaseRuntimeClasspath` (alcance `app`, es lo que se distribuye) + `9` adicionales en `debugUnitTestRuntimeClasspath` (alcance `pruebas`; incluye `7` de depuración que ya están en `debugRuntimeClasspath` y no van en `release`) + `18` adicionales en `debugAndroidTestRuntimeClasspath` (alcance `pruebas`). Comprobación: 104 + 9 + 18 = 131.
 - **Plugins de construcción declarados en Gradle (`libs.versions.toml` / `settings.gradle.kts`):** **3** (alcance `construcción`).
-- **Filas condicionales:** **0** (se retiró la fila provisional `pendiente de K-04b` tras confirmar que `K-04b` fusionada en `main` no incorporó `androidx.lifecycle:lifecycle-viewmodel-compose`).
-- **Total de filas en esta tabla:** **133**.
+- **Total de filas en esta tabla:** **134** = 131 artefactos + 3 plugins. Los recursos no-código de la sección (b) **no** se cuentan como filas de esta tabla.
+- **Filas condicionales:** **0**.
+- **Por confianza:** `alta` 12, `media` 122, `baja` 0 (12 + 122 = 134). **Por alcance:** `app` 104, `pruebas` 27, `construcción` 3 (104 + 27 + 3 = 134).
+- Nota: en AGP 9 no existe la configuración `testRuntimeClasspath`; el equivalente de pruebas unitarias es `debugUnitTestRuntimeClasspath` (y `releaseUnitTestRuntimeClasspath`, no consultada).
 
 | Artefacto (grupo:nombre) | Versión | Alcance | Licencia (identificador SPDX) | Compatibilidad con AGPL-3.0 | Confianza | Fuente |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -38,7 +42,6 @@
 | `androidx.compose.material:material-ripple-android` | `1.10.4` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.material3:material3` | `1.4.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.material3:material3-android` | `1.4.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
-
 | `androidx.compose.runtime:runtime` | `1.10.4` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.runtime:runtime-android` | `1.10.4` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.runtime:runtime-annotation` | `1.10.4` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
@@ -68,7 +71,6 @@
 | `androidx.customview:customview-poolingcontainer` | `1.0.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.documentfile:documentfile` | `1.0.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.dynamicanimation:dynamicanimation` | `1.0.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
-
 | `androidx.emoji2:emoji2` | `1.4.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.graphics:graphics-path` | `1.0.1` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.interpolator:interpolator` | `1.0.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
@@ -98,7 +100,6 @@
 | `androidx.savedstate:savedstate` | `1.3.2` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.savedstate:savedstate-android` | `1.3.2` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.savedstate:savedstate-compose` | `1.3.2` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
-
 | `androidx.savedstate:savedstate-compose-android` | `1.3.2` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.savedstate:savedstate-ktx` | `1.3.2` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.startup:startup-runtime` | `1.1.1` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
@@ -109,6 +110,7 @@
 | `androidx.window:window-core` | `1.5.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.window:window-core-android` | `1.5.0` | app | `Apache-2.0` | compatible | media | Familia AndroidX (sin leer POM individual) |
 | `com.google.guava:listenablefuture` | `1.0` | app | `Apache-2.0` | compatible | alta | POM de com.google.guava:listenablefuture:1.0 (Maven Central) |
+| `org.commonmark:commonmark` | `0.33.0` | app | `BSD-2-Clause` | compatible | alta | POM de org.commonmark:commonmark:0.33.0 leído en el caché de Gradle (`<license><name>BSD-2-Clause</name>`; igual en `commonmark-parent-0.33.0.pom`) |
 | `org.jetbrains:annotations` | `23.0.0` | app | `Apache-2.0` | compatible | alta | POM de org.jetbrains:annotations:23.0.0 (Maven Central) |
 | `org.jetbrains.kotlin:kotlin-stdlib` | `2.2.10` | app | `Apache-2.0` | compatible | alta | POM de org.jetbrains.kotlin:kotlin-stdlib:2.2.10 (Maven Central) |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | `1.9.0` | app | `Apache-2.0` | compatible | media | Familia JetBrains Kotlinx (sin leer POM individual) |
@@ -125,7 +127,6 @@
 | `androidx.compose.ui:ui-test-android` | `1.10.4` | pruebas | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.ui:ui-test-junit4` | `1.10.4` | pruebas | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.ui:ui-test-junit4-android` | `1.10.4` | pruebas | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia AndroidX (sin leer POM individual) |
-
 | `androidx.compose.ui:ui-test-manifest` | `1.10.4` | pruebas | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.ui:ui-tooling` | `1.10.4` | pruebas | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia AndroidX (sin leer POM individual) |
 | `androidx.compose.ui:ui-tooling-android` | `1.10.4` | pruebas | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia AndroidX (sin leer POM individual) |
@@ -151,40 +152,28 @@
 | `org.gradle.toolchains.foojay-resolver-convention` | `1.0.0` | construcción | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia Gradle / Foojay (`settings.gradle.kts`) |
 | `org.jetbrains.kotlin.plugin.compose` | `2.2.10` | construcción | `Apache-2.0` | no se distribuye (solo pruebas/construcción) | media | Familia JetBrains Kotlin (`gradle/libs.versions.toml`) |
 
----
+- **Texto de la licencia en el repositorio:** `docs/licencias/OFL-AtkinsonHyperlegible.txt` (4 444 bytes; aviso `Copyright 2020 Braille Institute of America, Inc.` y texto completo de la OFL 1.1).
+- **Tabla `name` de los `.ttf` (leída byte a byte, plataforma 3 / Windows, UTF-16BE; los dos archivos dan lo mismo):**
+    - ID 0 (aviso de copyright): `Copyright 2020 Braille Institute of America, Inc.`
+    - ID 13 (descripción de la licencia): `This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://scripts.sil.org/OFL`
+    - ID 14 (URL de la licencia): `https://scripts.sil.org/OFL`
+    - Resultado: **ambos archivos llevan el aviso de copyright y la licencia (nombre y URL, no el texto completo) en su propia tabla `name`.** La cadena `SIL Open Font License` aparece en UTF-16BE en los dos archivos.
+- **Observación (no es un cambio de este documento):** el texto completo de la OFL está solo en `docs/licencias/`; no se empaqueta dentro del APK. Los `.ttf` sí llevan el aviso y la URL. Si se quiere acompañar la licencia completa con el APK (p. ej. una pantalla "Acerca de" o un recurso en `assets`), sería una tarjeta aparte. Esto es reducción de riesgo, no una conclusión legal.
+- Los `.ttf` son los archivos tal como aparecen en `main`; no se comparó su hash con la distribución oficial.
 
-## (a) Dependencias directas vs. transitivas
+### Íconos de la aplicación (inspeccionados en K-09c)
 
-- **Directas declaradas en `app/build.gradle.kts` (`implementation` — alcance `app`):**
-    - `androidx.compose:compose-bom` (`2026.02.01`)
-    - `androidx.activity:activity-compose` (`1.8.0` → resuelta a `1.8.2`)
-    - `androidx.compose.material3:material3` (`1.4.0`)
-    - `androidx.compose.ui:ui` (`1.10.4`)
-    - `androidx.compose.ui:ui-graphics` (`1.10.4`)
-    - `androidx.compose.ui:ui-tooling-preview` (`1.10.4`)
-    - `androidx.core:core-ktx` (`1.10.1` → resuelta a `1.16.0`)
-    - `androidx.lifecycle:lifecycle-runtime-ktx` (`2.6.1` → resuelta a `2.9.4`)
-    - Además, `org.jetbrains.kotlin:kotlin-stdlib` (`2.2.10`) se inyecta directamente por el compilador Kotlin/AGP.
-- **Directas de pruebas / depuración en `app/build.gradle.kts` (`testImplementation` / `androidTestImplementation` / `debugImplementation` — alcance `pruebas`):**
-    - `junit:junit` (`4.13.2`), `androidx.compose.ui:ui-test-junit4` (`1.10.4`), `androidx.test.espresso:espresso-core` (`3.7.0`), `androidx.test.ext:junit` (`1.1.5`), `androidx.compose.ui:ui-test-manifest` (`1.10.4`) y `androidx.compose.ui:ui-tooling` (`1.10.4`).
-- **Directas de construcción (`libs.versions.toml` / `settings.gradle.kts` — alcance `construcción`):**
-    - `com.android.application` (`9.5.1`), `org.jetbrains.kotlin.plugin.compose` (`2.2.10`) y `org.gradle.toolchains.foojay-resolver-convention` (`1.0.0`).
-- **Transitivas:**
-    - Las **115** dependencias restantes resueltas por Gradle (`94` adicionales en `releaseRuntimeClasspath`, `6` adicionales en `debugUnitTestRuntimeClasspath` y `15` adicionales en `debugAndroidTestRuntimeClasspath`).
-
----
-
-## (b) Recursos no-código (íconos, fuentes, imágenes) y su origen
-
-- **Fuentes tipográficas externas:** Ninguna declarada ni empaquetada; la interfaz utiliza la tipografía predeterminada de Material 3 / sistema Android.
-- **Imágenes y multimedia de terceros:** Ninguna declarada en `app/build.gradle.kts` ni referenciada en el núcleo.
-- **Íconos de aplicación (`app/src/main/res`):** Plantilla estándar generada por Android Studio (`ic_launcher` / `ic_launcher_foreground` / `ic_launcher_background` bajo AOSP / `Apache-2.0`). No se inspeccionó el directorio `app/src/main/res` en esta revisión; si se incorporan íconos de Material Icons o recursos gráficos nuevos en futuras tarjetas, deberán registrarse aquí con su origen y licencia.
+- **Vectores adaptativos del proyecto:** `res/drawable/ic_launcher_foreground.xml` (1 638 bytes; comentario `K-35`: gafas de lectura en línea) y `res/drawable/ic_launcher_background.xml` (386 bytes; comentario `K-35`: fondo sólido café oscuro). Son vectores propios del proyecto (tarjeta K-35), sin recurso externo referenciado; licencia: la del proyecto, `AGPL-3.0`. Confianza `media` (la autoría se deduce de los comentarios y del historial, no de una declaración formal).
+- **Definiciones adaptativas:** `res/mipmap-anydpi-v26/ic_launcher.xml` y `ic_launcher_round.xml` (348 bytes cada uno; fondo + primer plano + capa monocromática apuntando a los dos vectores anteriores). Propios del proyecto.
+- **Mapas de bits heredados (`minSdk = 24`, se usan en Android 7.0 y 7.1):** 10 archivos `.webp` (`ic_launcher.webp` y `ic_launcher_round.webp` en `mipmap-mdpi`, `-hdpi`, `-xhdpi`, `-xxhdpi`, `-xxxhdpi`; 982 a 7 778 bytes). Su único commit en el historial es `Initial commit - estructura base del proyecto` (plantilla de Android Studio, `Apache-2.0`, compatible). No se abrieron para comprobar si todavía muestran el ícono de plantilla: confianza `media`. Posible tarea: regenerarlos con el diseño K-35.
+- **Otros recursos de `res/`:** `values/colors.xml`, `values/strings.xml`, `values/themes.xml`, `xml/backup_rules.xml` y `xml/data_extraction_rules.xml` son configuración/texto del proyecto (sin terceros). Fuera de `res/`, `app/src/main` solo contiene `AndroidManifest.xml`, `keepRules/rules.keep` y código `.kt`.
+- **Imágenes y multimedia de terceros:** ninguna encontrada en `app/src/main/res`. No hay Material Icons como archivos ni dependencia `material-icons-*` (no aparece en `releaseRuntimeClasspath`).
 
 ---
 
 ## (c) Filas con confianza media, baja o REVISAR
 
-- **Filas con `REVISAR`:** Ninguna (0).
+- **Filas con `REVISAR`:** Ninguna (0). Ninguna dependencia de `releaseRuntimeClasspath` tiene licencia incompatible o desconocida.
 - **Filas con confianza `baja`:** Ninguna (0).
 - **Filas con confianza `media` (122 filas — licencia conocida de la familia AndroidX / JetBrains / Gradle sin leer el archivo POM individual de cada artefacto):**
     1. `androidx.activity:activity` (`1.8.2`) — `Apache-2.0`
@@ -312,12 +301,34 @@
 
 ---
 
-## (d) Supuestos
+## (d) Cambios respecto de K-09b
+
+| Concepto | Filas de tabla |
+| --- | --- |
+| Filas en K-09b | 133 |
+| Agregadas | 1 (`org.commonmark:commonmark` `0.33.0`, alcance `app`) |
+| Quitadas | 0 |
+| Con versión cambiada | 0 (las 130 versiones previas y las 3 de plugins coinciden con lo que Gradle resuelve hoy) |
+| Con alcance cambiado | 0 |
+| Filas en K-09c | 134 |
+
+Aritmética: 133 + 1 − 0 = 134. Por otro lado, 131 artefactos distintos + 3 plugins = 134. Recursos no-código: 2 fuentes + íconos registrados en la sección (b), fuera de la tabla.
+
+---
+
+## (e) Compatibilidad con AGPL-3.0 y dependencias de la app distribuida
+
+- Alcance `app` (104 filas): 103 `Apache-2.0` (compatible con GPLv3/AGPLv3) + 1 `BSD-2-Clause` (`org.commonmark:commonmark`, permisiva, compatible). Ninguna fila `REVISAR`.
+- Alcance `pruebas`: `junit:junit` es `EPL-1.0` y `hamcrest-*` es `BSD-3-Clause`; solo se usan en pruebas y no se distribuyen en el APK `release`.
+- Fuente Atkinson Hyperlegible: `OFL-1.1`, se distribuye con el APK si va acompañada de su licencia (ver sección (b)).
+
+---
+
+## (f) Supuestos
 
 1. Las entradas marcadas con `(c)` en la salida de Gradle son restricciones de versión (*dependency constraints*) declaradas por BOMs, no artefactos resueltos adicionales.
-2. En `K-09b` se incorporaron los 18 artefactos adicionales resueltos por `debugAndroidTestRuntimeClasspath` bajo alcance `pruebas` (sumando `103 + 9 + 18 = 130` artefactos distintos resueltos por Gradle, más `3` plugins de construcción = `133` filas totales) y se retiró la fila provisional `pendiente de K-04b` al verificarse que `K-04b` fusionada en `main` no agregó `androidx.lifecycle:lifecycle-viewmodel-compose`.
-3. Se asigna confianza `alta` a los **11** artefactos cuyos metadatos/POMs oficiales en Maven Central fueron verificados directamente (`listenablefuture`, `annotations`, `kotlin-stdlib`, `kotlinx-coroutines-core`, `jspecify`, `junit`, `hamcrest-core`, `hamcrest-library`, `error_prone_annotations`, `javax.inject`, `jsr305`). En el caso de `com.google.code.findbugs:jsr305:3.0.2`, su POM declara `Apache 2.0` y además tiene alcance `pruebas` (solo en `debugAndroidTestRuntimeClasspath`), por lo que no se distribuye en el APK.
-4. Se asigna confianza `media` a los **122** artefactos restantes de familias AndroidX, JetBrains Kotlinx y plugins de Gradle bajo su licencia estándar de familia (`Apache-2.0`), sin haber leído el archivo POM individual de cada módulo.
-5. `Apache-2.0` es compatible unidireccionalmente con la distribución del proyecto bajo `AGPL-3.0`.
-6. Los artefactos con alcance `pruebas` o `construcción` no se empaquetan dentro del APK distribuido (`release`).
-
+2. Se asigna confianza `alta` a los **12** artefactos cuyos POMs fueron leídos: `listenablefuture`, `annotations`, `kotlin-stdlib`, `kotlinx-coroutines-core`, `jspecify`, `junit`, `hamcrest-core`, `hamcrest-library`, `error_prone_annotations`, `javax.inject`, `jsr305` (verificados en K-09b contra Maven Central) y `org.commonmark:commonmark` (leído en K-09c del caché local de Gradle). `com.google.code.findbugs:jsr305:3.0.2` declara `Apache 2.0` y solo está en `debugAndroidTestRuntimeClasspath`, por lo que no se distribuye.
+3. Se asigna confianza `media` a los **122** artefactos restantes de familias AndroidX, JetBrains Kotlinx y plugins de Gradle bajo su licencia estándar de familia (`Apache-2.0`), sin haber leído el POM individual de cada módulo.
+4. `Apache-2.0` y `BSD-2-Clause` son compatibles con la distribución del proyecto bajo `AGPL-3.0`.
+5. Los artefactos con alcance `pruebas` o `construcción` no se empaquetan dentro del APK distribuido (`release`).
+6. Este inventario refleja un instante; cualquier cambio en `libs.versions.toml` obliga a regenerarlo.
