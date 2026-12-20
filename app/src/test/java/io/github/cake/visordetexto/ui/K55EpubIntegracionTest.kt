@@ -167,8 +167,12 @@ class K55EpubIntegracionTest {
         assertFalse(xml.contains("android.permission.INTERNET"))
         assertFalse(xml.contains("EXTERNAL_STORAGE"))
         assertFalse(xml.contains("MANAGE_EXTERNAL_STORAGE"))
-        assertFalse(xml.contains("<uses-permission"))
+        // K-56 (DESVIACIÓN justificada): ya no es "cero permisos". Se permite únicamente USE_BIOMETRIC (huella, opcional).
+        assertEquals(listOf("android.permission.USE_BIOMETRIC"), permisosDeclarados(xml))
     }
+
+    private fun permisosDeclarados(xml: String): List<String> =
+        Regex("""<uses-permission[^>]*android:name="([^"]+)"""").findAll(xml).map { it.groupValues[1] }.toList()
 
     // ---- A12: textos ----
 

@@ -69,6 +69,7 @@ fun PantallaInicio(
     alAbrirReciente: (Reciente) -> Unit,
     alQuitarReciente: (Reciente) -> Unit,
     modifier: Modifier = Modifier,
+    alAjustes: (() -> Unit)? = null,
 ) {
     var ayudaRecientes by rememberSaveable { mutableStateOf(false) }
     // K-51: "Acerca de" ocupa el lugar del inicio; Atrás (botón o gesto) vuelve aquí.
@@ -129,17 +130,28 @@ fun PantallaInicio(
             }
         }
         // K-52: sin la leyenda "Gratuito · sin anuncios · sin Internet" (ahora está en "Acerca de").
-        TextButton(
-            onClick = { acercaDe = true },
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(vertical = 8.dp)
-                .heightIn(min = 48.dp)
-                .testTag("boton_acerca_de"),
-        ) {
-            Glifo(::dibujarInfo, MaterialTheme.colorScheme.primary, Modifier.clearAndSetSemantics { }, tamano = 20.dp)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Acerca de")
+        Row(modifier = Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { acercaDe = true },
+                modifier = Modifier
+                    .padding(vertical = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("boton_acerca_de"),
+            ) {
+                Glifo(::dibujarInfo, MaterialTheme.colorScheme.primary, Modifier.clearAndSetSemantics { }, tamano = 20.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Acerca de")
+            }
+            // K-56: Ajustes también desde el inicio (sin archivo abierto), para poder activar el bloqueo.
+            if (alAjustes != null) {
+                TextButton(
+                    onClick = alAjustes,
+                    modifier = Modifier
+                        .padding(vertical = 8.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("boton_ajustes_inicio"),
+                ) { Text("Ajustes") }
+            }
         }
     }
     }

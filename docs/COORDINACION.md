@@ -119,6 +119,17 @@ Orden: K-53 ícono y logo con las ilustraciones del equipo → imágenes dentro 
 - Fuera de alcance (pendiente): paginación de libro, índice navegable, estilos CSS, portadas SVG, EPUB a PDF. Imágenes dentro de tablas o encabezados de un EPUB quedan como texto.
 - Muestra para la prueba manual: `app\build\k55\k55_prueba.epub`, también copiada al emulador en Descargas (2 capítulos, una imagen incrustada y una externa que debe quedar como marcador).
 
+- Prueba manual de K-54 y K-55 (N0, Camilo, 20-12): las dos muestras se ven bien y sus informes propios anteriores con imágenes muestran las imágenes.
+
+### K-56: bloqueo local opcional, rama "después del login" (20-12; publicar DESPUÉS de K-55, solo si se decide usar esta versión)
+| Tarjeta | Rama @ commit | Contenido | Verificación |
+|---|---|---|---|
+| K-56 bloqueo local | k-56-bloqueo-local (sobre k-55-epub ee3c7c4; commits 98b2d4d, 2c8d2cb, 64b15e9, 070ef2a y el de coordinación) | Bloqueo APAGADO por defecto. PIN propio de 4 a 8 dígitos (rechaza triviales) con teclado de la app; hash PBKDF2-SHA1 con sal de 16 B y 120 000 iteraciones; 5 fallos → 30 s, se duplica hasta 15 min, persistido en la base. SQLite del sistema `bloqueo.db` con `configuracion_bloqueo` y `registro_accesos` (tope 100), consultas parametrizadas, fuera del hilo principal, excluida del respaldo. Huella con BiometricPrompt del framework en Android 9 o superior (sin dependencias). Bloquea al abrir y tras 60 s fuera; "Abrir con" espera al PIN; FLAG_SECURE solo con bloqueo; el narrador se pausa al bloquear. Ajustes accesible desde el inicio. Textos: no cifra archivos, sin recuperación del PIN | N1: unidad 1119 en total = 1108 pasan + 11 omitidas, 0 fallos (+62 pruebas K56); instrumentadas: suite completa 169 / 0 fallos / 0 omitidas en emulator-5554 sobre 070ef2a (+36 K56). N2: revisor Opus, APROBAR CON CAMBIOS sin bloqueantes y sin camino para saltarse el PIN; corregidos narrador, arranque si se pierde la marca, PIN para borrar el registro, barras al bloquear, pruebas de rotación y "Abrir con" en caliente |
+
+- Permiso nuevo: `USE_BIOMETRIC` (normal, sin diálogo, solo para la huella). La app ya no es "sin permisos"; INTERNET y almacenamiento siguen ausentes. La prueba K55 de permisos ahora exige la lista exacta `[USE_BIOMETRIC]`.
+- Límites documentados: un PIN de 4 a 8 dígitos se puede probar completo con root; el archivo recibido por "Abrir con" se pierde si Android cierra la app antes del PIN; en multiventana sin salir de la app no se vuelve a bloquear.
+- Android 7 y 8 (API 24 a 27): solo PIN.
+
 ### K-51 y K-52: fusionadas en main (2a383c0, PR #53 y #54)
 
 ### K-51 y K-52: detalle de ramas (histórico)

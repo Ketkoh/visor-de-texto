@@ -7,6 +7,10 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import io.github.cake.visordetexto.android.DisponibilidadHuella
+import io.github.cake.visordetexto.android.HuellaBiometrica
+import io.github.cake.visordetexto.ui.PantallaBloqueo
+import io.github.cake.visordetexto.ui.SeccionBloqueo
 import io.github.cake.visordetexto.android.esElOrigen
 import io.github.cake.visordetexto.android.mismoArchivo
 import io.github.cake.visordetexto.ui.AccionEnlace
@@ -269,6 +273,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var inicioVm: InicioViewModel
     private lateinit var zipVm: ExploradorZipViewModel
 
+    /** K-56: bloqueo local opcional (apagado por defecto). */
+    private lateinit var bloqueoVm: BloqueoViewModel
+
+    /** K-56: cuadro de huella del sistema en curso (para cancelarlo al salir de la app). */
+    private var senalHuella: android.os.CancellationSignal? = null
+
+    /** K-56: cuenta las veces que la actividad pasó a primer plano (reactiva la huella tras volver). */
+    private var arranques by mutableIntStateOf(0)
+
     /** K-ola6: origen de la apertura en curso (lo usa [abrirSinConfirmar] tras confirmar el editor). */
     private var origenEnCurso: OrigenApertura = OrigenApertura.EXTERNO
 
@@ -366,6 +379,9 @@ class MainActivity : ComponentActivity() {
         zipVm = ViewModelProvider(this)[ExploradorZipViewModel::class.java]
         // K-18: ajustes de lectura, en su propio ViewModel (no toca la gestión de sesiones de K-04b/K-15).
         ajustesVm = ViewModelProvider(this)[AjustesViewModel::class.java]
+        // K-56: bloqueo local. Con el bloqueo activo la ventana es segura (sin capturas ni miniatura en "recientes").
+        bloqueoVm = ViewModelProvider(this)[BloqueoViewModel::class.java]
+        aplicarPantallaSegura(bloqueoVm.activado.value)
         // K-35: el modo de tema vive en su propia preferencia (no toca AjustesLectura ni core/).
         preferenciaTema = PreferenciaTema(this)
         // K-ola5: nivel de información y opciones de la interfaz (K-48).
@@ -398,12 +414,48 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
 
+            // K-56: FLAG_SECURE solo mientras el bloqueo esté activado.
+            val bloqueoActivado by bloqueoVm.activado.collectAsState()
+            SideEffect { aplicarPantallaSegura(bloqueoActivado) }
+            val bloqueada by bloqueoVm.bloqueada.collectAsState()
+            val estadoBloqueo by bloqueoVm.estado.collectAsState()
+            val esperaHasta by bloqueoVm.esperaHasta.collectAsState()
+            val mensajeBloqueo by bloqueoVm.mensaje.collectAsState()
+            val verificandoPin by bloqueoVm.verificando.collectAsState()
+            val contextoHuella = LocalContext.current
+            val huellaLista = remember(bloqueada, estadoBloqueo.tieneHuella) {
+                bloqueada && estadoBloqueo.tieneHuella &&
+                    HuellaBiometrica.disponibilidad(contextoHuella) == DisponibilidadHuella.DISPONIBLE
+            }
+            // La huella se pide sola, una vez por bloqueo (el botón permite repetirla).
+            LaunchedEffect(huellaLista, arranques) {
+                if (huellaLista && !bloqueoVm.huellaPedida) {
+                    bloqueoVm.huellaPedida = true
+                    pedirHuella()
+                }
+            }
+            // Al bloquear, la lectura en voz alta se pausa: no debe seguir hablando con la app bloqueada.
+            LaunchedEffect(bloqueada) { if (bloqueada) narradorVm.pausar() }
+            val retenedorEstado = rememberSaveableStateHolder()
+
             VisorDeTextoTheme(tema = tema) {
+                if (bloqueada) {
+                    // Mientras está bloqueada no se compone nada del contenido: ni nombre de archivo ni recientes.
+                    PantallaBloqueo(
+                        mensaje = mensajeBloqueo,
+                        esperaHastaMs = esperaHasta,
+                        verificando = verificandoPin,
+                        huellaDisponible = huellaLista,
+                        alConfirmar = { pin -> bloqueoVm.intentarPin(pin, ::alDesbloquear) },
+                        alHuella = ::pedirHuella,
+                    )
+                } else retenedorEstado.SaveableStateProvider("visor") {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
                 ) { _ ->
                     VisorApp(
+                        bloqueoVm = bloqueoVm,
                         visor = visor,
                         ajustesVm = ajustesVm,
                         documentoVm = documentoVm,
@@ -427,8 +479,45 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+                }
             }
         }
+    }
+
+    /** K-56: ventana segura (sin capturas ni miniatura en "recientes") solo con el bloqueo activado. */
+    private fun aplicarPantallaSegura(activa: Boolean) {
+        if (activa) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    /** K-56: tras desbloquear, abre el archivo que llegó (VIEW/SEND) mientras la app estaba bloqueada. */
+    private fun alDesbloquear(retenido: Intent?) {
+        if (retenido != null) procesarIntentExterno(retenido)
+    }
+
+    /** K-56: muestra el cuadro de huella del sistema (Android 9 o superior, con huella registrada). */
+    private fun pedirHuella() {
+        if (senalHuella != null) return
+        senalHuella = HuellaBiometrica.autenticar(
+            this,
+            titulo = "Desbloquear Visor de Texto",
+            textoPin = "Usar PIN",
+            escucha = object : HuellaBiometrica.Escucha {
+                override fun alAcertar() {
+                    senalHuella = null
+                    bloqueoVm.huellaCorrecta(::alDesbloquear)
+                }
+
+                override fun alFallar() = bloqueoVm.huellaFallida()
+
+                override fun alTerminarSinAcierto(cancelado: Boolean) {
+                    senalHuella = null
+                }
+            },
+        )
     }
 
     /** K-ola5: guarda la preferencia y la pasa a los ViewModels que redactan mensajes de guardado. */
@@ -440,15 +529,29 @@ class MainActivity : ComponentActivity() {
         zipVm.informacionDetallada = detallado
     }
 
+    override fun onStart() {
+        super.onStart()
+        // K-56: al volver tras 60 s o más en segundo plano, se pide el PIN.
+        bloqueoVm.alIniciar()
+        arranques++
+    }
+
     override fun onStop() {
         super.onStop()
         // K-ola5 (S1): al salir de la app se guarda la posición de lectura del archivo abierto.
         inicioVm.guardarPosicionActual()
+        // K-56: se anota cuándo salió y se cierra el cuadro de huella si seguía abierto.
+        bloqueoVm.alDetener()
+        senalHuella?.cancel()
+        senalHuella = null
+        bloqueoVm.huellaPedida = false
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // K-56: onNewIntent llega antes de onStart; se revisa el tiempo fuera ya, para que el archivo recibido espere al PIN.
+        bloqueoVm.alIniciar()
         procesarIntentExterno(intent)
     }
 
@@ -456,6 +559,11 @@ class MainActivity : ComponentActivity() {
     private fun procesarIntentExterno(intent: Intent?) {
         val accion = intent?.action
         if (accion != Intent.ACTION_VIEW && accion != Intent.ACTION_SEND) return
+        // K-56: con la app bloqueada el intent se retiene (no se pierde) y se abre al desbloquear.
+        if (intent != null && bloqueoVm.bloqueada.value) {
+            bloqueoVm.retener(intent)
+            return
+        }
 
         val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -513,6 +621,7 @@ private fun buscarActividad(contexto: Context): Activity? {
 /** Conecta los ViewModels con las pantallas y con los selectores de documentos del sistema. */
 @Composable
 private fun VisorApp(
+    bloqueoVm: BloqueoViewModel,
     visor: VisorViewModel,
     ajustesVm: AjustesViewModel,
     documentoVm: DocumentoViewModel,
@@ -1022,6 +1131,18 @@ private fun VisorApp(
                 detallado = it
                 onInformacionDetallada(it)
             },
+            // K-56: "Bloqueo de la app" (apagado por defecto).
+            seccionExtra = {
+                val contextoBloqueo = LocalContext.current
+                val disponibilidadHuella = remember { HuellaBiometrica.disponibilidad(contextoBloqueo) }
+                val estadoBloqueo by bloqueoVm.estado.collectAsState()
+                val activadoBloqueo by bloqueoVm.activado.collectAsState()
+                SeccionBloqueo(
+                    estado = estadoBloqueo.copy(activado = activadoBloqueo),
+                    disponibilidadHuella = disponibilidadHuella,
+                    acciones = bloqueoVm,
+                )
+            },
         )
     }
 
@@ -1056,8 +1177,8 @@ private fun VisorApp(
     val inmersivo = !enInicio && editando == null && !barrasVisiblesAhora
     DisposableEffect(inmersivo) {
         val ventana = buscarActividad(vista.context)?.window
-        if (ventana != null) {
-            val control = WindowCompat.getInsetsController(ventana, vista)
+        val control = if (ventana != null) WindowCompat.getInsetsController(ventana, vista) else null
+        if (control != null) {
             if (inmersivo) {
                 control.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 control.hide(WindowInsetsCompat.Type.systemBars())
@@ -1065,7 +1186,8 @@ private fun VisorApp(
                 control.show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        onDispose { }
+        // K-56: si el contenido sale de la composición (la app se bloquea), las barras del sistema vuelven a verse.
+        onDispose { if (inmersivo) control?.show(WindowInsetsCompat.Type.systemBars()) }
     }
     // K-ola6: dentro de un ZIP, Atrás (y la flecha) sube una carpeta; desde un archivo extraído (o la raíz de un
     // ZIP que salió de otro) vuelve al ZIP, en la misma carpeta; en la raíz hace lo de siempre (inicio).
@@ -1136,6 +1258,7 @@ private fun VisorApp(
                         },
                         alQuitarReciente = { r -> runCatching { Uri.parse(r.uri) }.getOrNull()?.let(inicioVm::olvidar) },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                        alAjustes = { mostrarAjustes = true },
                     )
                 } else {
                     val leer = estadosHerramientas.firstOrNull { it.herramienta == Herramienta.LEER_EN_VOZ_ALTA }
