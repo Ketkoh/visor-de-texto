@@ -95,7 +95,9 @@ class K53ImagenesTest {
         }
         val webp = res.walkTopDown().filter { it.name.startsWith("ic_launcher") && it.extension == "webp" }.toList()
         assertTrue("Quedan íconos de plantilla: $webp", webp.isEmpty())
-        assertTrue(!File(res, "mipmap-anydpi").exists())
+        // Un mipmap-anydpi sin versión (o con una versión < 26) taparía los PNG en Android 7.
+        val anydpi = res.listFiles().orEmpty().map { it.name }.filter { it.startsWith("mipmap-anydpi") }
+        assertEquals(listOf("mipmap-anydpi-v26"), anydpi)
     }
 
     @Test

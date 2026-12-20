@@ -1,6 +1,6 @@
 ﻿# K-53: genera los recursos de imagen de la app a partir de las imágenes originales de arte/fuentes.
 # Uso (desde la raíz del repo, Windows PowerShell 5.1): powershell -ExecutionPolicy Bypass -File arte\generar_iconos.ps1
-# No descarga nada ni usa herramientas externas: solo System.Drawing de .NET.
+# No descarga nada ni usa herramientas externas: solo System.Drawing de .NET (requiere Windows; no funciona en PowerShell 7 sobre Linux o macOS).
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -14,7 +14,7 @@ $FRACCION_ICONO = 0.56
 # En el ícono de Android 7 (sin máscara del sistema) las gafas pueden ser algo más grandes.
 $FRACCION_LEGADO = 0.66
 $LADO_CAPA = 432          # 108 dp a xxxhdpi
-$ANCHO_LOGO = 512         # el logo se muestra a 96-112 dp de ancho: 512 px cubren xxxhdpi
+$ANCHO_LOGO = 512         # el logo se muestra a 128 dp de ancho: 512 px = 128 dp a xxxhdpi
 
 function Leer-Imagen([string]$nombre) { [Drawing.Bitmap]::FromFile((Join-Path $fuentes $nombre)) }
 
