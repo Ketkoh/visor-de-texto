@@ -26,6 +26,7 @@ private val MIME_A_FORMATO = mapOf(
     "application/vnd.oasis.opendocument.presentation" to FormatoDocumento.ODP,
     "application/xml" to FormatoDocumento.XML,
     "text/xml" to FormatoDocumento.XML,
+    "application/epub+zip" to FormatoDocumento.EPUB,
     "application/zip" to FormatoDocumento.ZIP,
     "application/x-zip-compressed" to FormatoDocumento.ZIP,
 )
@@ -49,11 +50,12 @@ private val EXTENSION_A_FORMATO = mapOf(
     "odp" to FormatoDocumento.ODP,
     "xml" to FormatoDocumento.XML,
     "zip" to FormatoDocumento.ZIP,
+    "epub" to FormatoDocumento.EPUB,
 )
 
 private val FORMATOS_ZIP = setOf(
     FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.XLSX, FormatoDocumento.ODS,
-    FormatoDocumento.PPTX, FormatoDocumento.ODP, FormatoDocumento.ZIP,
+    FormatoDocumento.PPTX, FormatoDocumento.ODP, FormatoDocumento.ZIP, FormatoDocumento.EPUB,
 )
 
 private fun ByteArray.empiezaCon(prefijo: ByteArray): Boolean {
@@ -85,7 +87,7 @@ private fun formatoPorExtension(nombre: String?): FormatoDocumento? {
  * Orden: (1) firma de bytes (`%PDF-`, `{\rtf`, `PK\u0003\u0004` y BOM); (2) MIME específico;
  * (3) extensión de [nombre]; (4) MIME genérico: `text/plain` da TXT, y `application/octet-stream`
  * o `null` dan TXT solo si hay BOM. Una firma PDF o RTF gana siempre. Con firma ZIP se aceptan
- * DOCX, ODT, XLSX, ODS, PPTX, ODP y ZIP, que deciden el MIME específico o la extensión (en ese
+ * DOCX, ODT, XLSX, ODS, PPTX, ODP, EPUB y ZIP, que deciden el MIME específico o la extensión (en ese
  * orden); si ninguno lo indica se devuelve ZIP y quien abre el archivo lo afina con
  * `detectarFormatoZip`. XML no es binario: con BOM sigue siendo XML. Con BOM el contenido es texto, así que ni el MIME ni la extensión pueden
  * indicar un formato binario.
@@ -113,7 +115,7 @@ fun detectarFormato(nombre: String?, mime: String?, cabecera: ByteArray): Format
     val binarios = setOf(
         FormatoDocumento.PDF, FormatoDocumento.RTF, FormatoDocumento.DOCX, FormatoDocumento.ODT,
         FormatoDocumento.XLSX, FormatoDocumento.ODS, FormatoDocumento.PPTX, FormatoDocumento.ODP,
-        FormatoDocumento.ZIP,
+        FormatoDocumento.ZIP, FormatoDocumento.EPUB,
     )
     val hayBom = cabecera.empiezaCon(BOM_UTF8) ||
         cabecera.empiezaCon(BOM_UTF16_LE) ||

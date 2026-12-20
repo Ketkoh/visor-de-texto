@@ -98,4 +98,5 @@ fun mimeDe(formato: FormatoDocumento): String = when (formato) {
     FormatoDocumento.JSON -> "application/json"
     FormatoDocumento.XML -> "application/xml"
     FormatoDocumento.ZIP -> "application/zip"
+    FormatoDocumento.EPUB -> "application/epub+zip"
 }

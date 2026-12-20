@@ -2,6 +2,7 @@ package io.github.cake.visordetexto.core.documento
 
 import io.github.cake.visordetexto.core.documento.lectores.LectorCsv
 import io.github.cake.visordetexto.core.documento.lectores.LectorDocx
+import io.github.cake.visordetexto.core.documento.lectores.LectorEpub
 import io.github.cake.visordetexto.core.documento.lectores.LectorHtml
 import io.github.cake.visordetexto.core.documento.lectores.LectorJson
 import io.github.cake.visordetexto.core.documento.lectores.LectorMarkdown
@@ -14,7 +15,7 @@ import io.github.cake.visordetexto.core.documento.lectores.LectorXlsx
 import io.github.cake.visordetexto.core.documento.lectores.LectorXml
 import io.github.cake.visordetexto.core.documento.lectores.LectorZip
 
-/** Tope para mostrar DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX y ODP con formato: 20 MiB. */
+/** Tope para mostrar DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX, ODP y EPUB con formato: 20 MiB. */
 const val LIMITE_VISTA_OFICINA_BYTES: Long = 20L * 1024 * 1024
 
 /**
@@ -46,7 +47,7 @@ enum class VistaDestino {
 
 /**
  * Decide qué pantalla usar. Un tamaño igual al tope todavía entra; un byte más no.
- * DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX y ODP (tope 20 MiB) y ZIP (tope 2 GiB) por encima de su tope
+ * DOCX, ODT, RTF, HTML, XLSX, ODS, PPTX, ODP y EPUB (tope 20 MiB) y ZIP (tope 2 GiB) por encima de su tope
  * dan [VistaDestino.DEMASIADO_GRANDE]; MD (1 MiB), CSV, JSON y XML (5 MiB) por encima del suyo van a
  * [VistaDestino.TEXTO]. TXT y `null` van a texto.
  *
@@ -61,7 +62,7 @@ enum class VistaDestino {
 fun decidirVista(formato: FormatoDocumento?, tamano: Long): VistaDestino = when (formato) {
     FormatoDocumento.PDF -> VistaDestino.PDF
     FormatoDocumento.DOCX, FormatoDocumento.ODT, FormatoDocumento.HTML, FormatoDocumento.RTF,
-    FormatoDocumento.XLSX, FormatoDocumento.ODS, FormatoDocumento.PPTX, FormatoDocumento.ODP ->
+    FormatoDocumento.XLSX, FormatoDocumento.ODS, FormatoDocumento.PPTX, FormatoDocumento.ODP, FormatoDocumento.EPUB ->
         if (tamano <= LIMITE_VISTA_OFICINA_BYTES) VistaDestino.BLOQUES else VistaDestino.DEMASIADO_GRANDE
     FormatoDocumento.ZIP ->
         if (tamano <= LIMITE_VISTA_ZIP_BYTES) VistaDestino.BLOQUES else VistaDestino.DEMASIADO_GRANDE
@@ -78,7 +79,7 @@ fun opcionesConversion(origen: FormatoDocumento): List<FormatoDocumento> = when 
         listOf(FormatoDocumento.TXT, FormatoDocumento.MD, FormatoDocumento.PDF)
     FormatoDocumento.HTML, FormatoDocumento.CSV, FormatoDocumento.JSON, FormatoDocumento.RTF,
     FormatoDocumento.XLSX, FormatoDocumento.ODS, FormatoDocumento.PPTX, FormatoDocumento.ODP,
-    FormatoDocumento.XML, FormatoDocumento.ZIP ->
+    FormatoDocumento.XML, FormatoDocumento.ZIP, FormatoDocumento.EPUB ->
         listOf(FormatoDocumento.TXT, FormatoDocumento.MD)
     FormatoDocumento.MD -> listOf(FormatoDocumento.TXT)
     FormatoDocumento.TXT, FormatoDocumento.PDF -> emptyList()
@@ -101,6 +102,7 @@ fun extensionDe(formato: FormatoDocumento): String = when (formato) {
     FormatoDocumento.ODP -> "odp"
     FormatoDocumento.XML -> "xml"
     FormatoDocumento.ZIP -> "zip"
+    FormatoDocumento.EPUB -> "epub"
 }
 
 private val CARACTERES_INVALIDOS = Regex("""[/\\:*?"<>|\u0000-\u001F]""")
@@ -135,13 +137,14 @@ fun lectorPara(formato: FormatoDocumento?): LectorDocumento? = when (formato) {
     FormatoDocumento.ODP -> LectorOdp()
     FormatoDocumento.XML -> LectorXml()
     FormatoDocumento.ZIP -> LectorZip()
+    FormatoDocumento.EPUB -> LectorEpub()
     FormatoDocumento.TXT, FormatoDocumento.PDF, null -> null
 }
 
 /** Mensaje en español para el usuario según el motivo del fallo de lectura. */
 fun mensajeParaError(codigo: CodigoError): String = when (codigo) {
     CodigoError.DANADO -> "El archivo está dañado o no se pudo leer"
-    CodigoError.CIFRADO -> "El archivo está protegido con contraseña"
+    CodigoError.CIFRADO -> "El archivo está protegido (contraseña o DRM) y no se puede abrir"
     CodigoError.LIMITE_EXCEDIDO -> "El archivo supera los límites de la aplicación"
     CodigoError.NO_SOPORTADO -> "Formato no compatible"
 }

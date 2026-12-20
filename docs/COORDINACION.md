@@ -111,6 +111,14 @@ Orden: K-53 ícono y logo con las ilustraciones del equipo → imágenes dentro 
 - Fuera de alcance (pendiente): DOCX a PDF sigue con "[Imagen: …]"; ODT, PPTX y ODP sin imágenes; sin orientación EXIF (una foto de teléfono puede verse girada); sin zoom.
 - Muestra para la prueba manual: `app\build\k54\k54_prueba_imagenes.docx` (también copiada al emulador en Descargas): logo café incrustado + una imagen externa.
 
+### K-55: lectura de EPUB, rama lista (20-12; publicar DESPUÉS de K-54)
+| Tarjeta | Rama @ commit | Contenido | Verificación |
+|---|---|---|---|
+| K-55 EPUB | k-55-epub (sobre k-54-imagenes-docx b8471c4; commits 56609fd, 35a682e y el de coordinación) | EPUB 2 y 3 sin DRM en la vista por bloques: capítulos en el orden del libro con separador, título y autor, imágenes internas con los topes de K-54 (las externas y `data:` nunca se cargan). Detección por extensión, MIME y contenido (`mimetype` o, sin él, `META-INF/container.xml` si no hay marca de otro formato); "Abrir con" para `application/epub+zip`. DRM → "El archivo está protegido (contraseña o DRM) y no se puede abrir". Reducción de riesgo: límites de ZIP existentes, tope de 64 MiB de texto por libro, cada capítulo se lee una vez aunque el índice lo repita, XML con DOCTYPE rechazado. Conversión a TXT y MD; PDF, metadatos y editar deshabilitados con su motivo | N1: unidad 1057 en total = 1046 pasan + 11 omitidas, 0 fallos (+56 pruebas K55; 2 pruebas K46/K14 cambiaron su mimetype de ejemplo, sin debilitarse); instrumentadas: suite completa 133 / 0 fallos en emulator-5554 sobre 35a682e (un primer intento se cortó en 110 porque el emulador se cerró). N2: revisor Opus, APROBAR CON CAMBIOS sin bloqueantes; corregidos itemref repetidos, mensaje DRM, tope de texto, EPUB sin mimetype, constante de aviso y una prueba trivial |
+
+- Fuera de alcance (pendiente): paginación de libro, índice navegable, estilos CSS, portadas SVG, EPUB a PDF. Imágenes dentro de tablas o encabezados de un EPUB quedan como texto.
+- Muestra para la prueba manual: `app\build\k55\k55_prueba.epub`, también copiada al emulador en Descargas (2 capítulos, una imagen incrustada y una externa que debe quedar como marcador).
+
 ### K-51 y K-52: fusionadas en main (2a383c0, PR #53 y #54)
 
 ### K-51 y K-52: detalle de ramas (histórico)

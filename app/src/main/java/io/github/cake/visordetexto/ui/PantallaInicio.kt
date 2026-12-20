@@ -51,7 +51,7 @@ import io.github.cake.visordetexto.core.recientes.Reciente
 const val TEXTO_RECIENTES_VACIO = "Los archivos que abras aparecerán aquí."
 
 /** K-52: formatos que abre la app, bajo el botón "Abrir archivo". */
-const val TEXTO_FORMATOS = "PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, HTML, Markdown, TXT, CSV, JSON, XML y ZIP"
+const val TEXTO_FORMATOS = "PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, RTF, HTML, Markdown, TXT, CSV, JSON, XML y ZIP"
 
 /** Nombre que se muestra de un reciente (filtrado con muestraSegura: reducción de riesgo ante nombres raros). */
 fun nombreReciente(r: Reciente): String = muestraSegura(r.nombre ?: "Archivo sin nombre", 80)

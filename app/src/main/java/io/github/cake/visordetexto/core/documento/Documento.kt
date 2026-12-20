@@ -1,7 +1,7 @@
 package io.github.cake.visordetexto.core.documento
 
 /** Formatos de documento que el modelo reconoce como origen o destino. */
-enum class FormatoDocumento { TXT, MD, HTML, CSV, JSON, RTF, DOCX, ODT, PDF, XLSX, ODS, PPTX, ODP, XML, ZIP }
+enum class FormatoDocumento { TXT, MD, HTML, CSV, JSON, RTF, DOCX, ODT, PDF, XLSX, ODS, PPTX, ODP, XML, ZIP, EPUB }
 
 /**
  * Fragmento de texto con un mismo estilo dentro de un bloque.

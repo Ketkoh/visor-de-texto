@@ -166,7 +166,7 @@ class K44EnrutadorTest {
 
     @Test fun K44_mensajeParaError_textosExactos() {
         assertEquals("El archivo está dañado o no se pudo leer", mensajeParaError(CodigoError.DANADO))
-        assertEquals("El archivo está protegido con contraseña", mensajeParaError(CodigoError.CIFRADO))
+        assertEquals("El archivo está protegido (contraseña o DRM) y no se puede abrir", mensajeParaError(CodigoError.CIFRADO))
         assertEquals("El archivo supera los límites de la aplicación", mensajeParaError(CodigoError.LIMITE_EXCEDIDO))
         assertEquals("Formato no compatible", mensajeParaError(CodigoError.NO_SOPORTADO))
     }
