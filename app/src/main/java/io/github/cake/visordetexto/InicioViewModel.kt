@@ -14,8 +14,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** De dónde llegó el archivo que se está abriendo (K-ola5). Solo el selector y los recientes se registran. */
-enum class OrigenApertura { SELECTOR, RECIENTE, EXTERNO }
+/**
+ * De dónde llegó el archivo que se está abriendo (K-ola5). Solo el selector y los recientes se registran.
+ * K-ola6: [ZIP] es un archivo extraído de un ZIP (o la vuelta al ZIP desde él); nunca se registra.
+ */
+enum class OrigenApertura { SELECTOR, RECIENTE, EXTERNO, ZIP }
 
 /** Posición de lectura que hay que restaurar al abrir [uri] desde recientes. */
 data class PosicionPendiente(val uri: Uri, val posicion: Long)
@@ -73,7 +76,8 @@ class InicioViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Se está por abrir [uri] desde [origen]: decide si se registrará y descarta la posición pendiente previa. */
     fun antesDeAbrir(uri: Uri?, origen: OrigenApertura, posicion: Long = 0L) {
-        porRegistrar = if (uri != null && origen != OrigenApertura.EXTERNO) uri else null
+        val registrable = origen == OrigenApertura.SELECTOR || origen == OrigenApertura.RECIENTE
+        porRegistrar = if (uri != null && registrable) uri else null
         _posicionPendiente.value = if (uri != null && origen == OrigenApertura.RECIENTE && posicion > 0L) {
             PosicionPendiente(uri, posicion)
         } else {
@@ -88,6 +92,8 @@ class InicioViewModel(application: Application) : AndroidViewModel(application) 
     fun archivoAbierto(uri: Uri, nombre: String?, formato: String?) {
         if (porRegistrar != uri) return
         porRegistrar = null
+        // K-ola6: un file:// (archivo extraído a la caché) no admite permisos persistibles: nunca se registra.
+        if (uri.scheme == "file") return
         viewModelScope.launch {
             withContext(Dispatchers.IO) { repositorio.registrarApertura(uri, nombre, formato, resolver) }
             refrescar()

@@ -25,7 +25,9 @@ class K48DisponibilidadHerramientasTest {
     fun K48_disponibilidad_ordenFijoParaTodasLasCombinaciones() {
         val esperado = listOf(
             Herramienta.CONVERTIR, Herramienta.GUARDAR_PDF, Herramienta.REPARAR,
-            Herramienta.METADATOS, Herramienta.EDITAR, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA,
+            // K-ola6: GUARDAR_COPIA_ZIP siempre presente (no disponible fuera de un ZIP).
+            Herramienta.METADATOS, Herramienta.EDITAR, Herramienta.GUARDAR_COPIA_ZIP, Herramienta.INFORMACION,
+            Herramienta.LEER_EN_VOZ_ALTA,
         )
         for (ruta in RutaVista.values()) for (f in listOf<FormatoDocumento?>(null) + FormatoDocumento.values()) {
             val sinDeshacer = estadoHerramientas(ruta, f, false, null).map { it.herramienta }
@@ -173,7 +175,7 @@ class K48DisponibilidadHerramientasTest {
     @Test
     fun K48_disponibilidad_sinArchivoTodoNoDisponibleConMismoMotivo() {
         val lista = estadoHerramientas(RutaVista.OTRA, null, false, null)
-        assertEquals(7, lista.size)
+        assertEquals(8, lista.size) // K-ola6: 7 + GUARDAR_COPIA_ZIP
         for (e in lista) {
             assertFalse(e.herramienta.toString(), e.disponible)
             assertEquals("Abre un archivo primero.", e.motivo)

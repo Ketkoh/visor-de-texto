@@ -18,6 +18,9 @@ enum class Herramienta(val etiqueta: String) {
     DESHACER_REPARACION("Deshacer reparación"),
     METADATOS("Metadatos"),
     EDITAR("Editar"),
+
+    /** K-ola6: copia al destino elegido el archivo abierto desde un ZIP, tal cual está dentro del ZIP. */
+    GUARDAR_COPIA_ZIP("Guardar copia del archivo"),
     INFORMACION("Información del archivo"),
     LEER_EN_VOZ_ALTA("Leer en voz alta"),
 }
@@ -37,17 +40,20 @@ private fun no(h: Herramienta, motivo: String) = EstadoHerramienta(h, false, mot
 /**
  * Estado de las herramientas para el archivo abierto, siempre en este orden: CONVERTIR, GUARDAR_PDF,
  * REPARAR (o DESHACER_REPARACION si [hayOriginalReparado] y la ruta es BLOQUES), METADATOS, EDITAR,
- * INFORMACION y LEER_EN_VOZ_ALTA (al final, porque va en la barra inferior). Ninguna se oculta; solo se sustituye REPARAR por DESHACER_REPARACION.
+ * GUARDAR_COPIA_ZIP, INFORMACION y LEER_EN_VOZ_ALTA (al final, porque va en la barra inferior). Ninguna se oculta; solo se sustituye REPARAR por DESHACER_REPARACION.
  *
  * Sin archivo ([formato] nulo y ruta OTRA) todas quedan no disponibles con "Abre un archivo primero.".
  *
  * @param tamanoBytes tamaño del archivo; `null` si no se conoce (no limita la edición).
+ * @param desdeZip K-ola6: `true` si el archivo abierto se extrajo de un ZIP; solo entonces GUARDAR_COPIA_ZIP
+ *   está disponible (fuera de un ZIP da [MOTIVO_SOLO_ZIP]).
  */
 fun estadoHerramientas(
     ruta: RutaVista,
     formato: FormatoDocumento?,
     hayOriginalReparado: Boolean,
     tamanoBytes: Long?,
+    desdeZip: Boolean = false,
 ): List<EstadoHerramienta> {
     val sinArchivo = formato == null && ruta == RutaVista.OTRA
     val reemplazaReparar = hayOriginalReparado && ruta == RutaVista.BLOQUES
@@ -55,7 +61,7 @@ fun estadoHerramientas(
     if (sinArchivo) {
         return listOf(
             Herramienta.CONVERTIR, Herramienta.GUARDAR_PDF, hReparar, Herramienta.METADATOS,
-            Herramienta.EDITAR, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA,
+            Herramienta.EDITAR, Herramienta.GUARDAR_COPIA_ZIP, Herramienta.INFORMACION, Herramienta.LEER_EN_VOZ_ALTA,
         ).map { no(it, MOTIVO_SIN_ARCHIVO) }
     }
     return listOf(
@@ -64,6 +70,7 @@ fun estadoHerramientas(
         if (reemplazaReparar) ok(Herramienta.DESHACER_REPARACION) else reparar(ruta, formato),
         metadatos(formato),
         editar(ruta, formato, tamanoBytes),
+        if (desdeZip) ok(Herramienta.GUARDAR_COPIA_ZIP) else no(Herramienta.GUARDAR_COPIA_ZIP, MOTIVO_SOLO_ZIP),
         ok(Herramienta.INFORMACION),
         leerEnVozAlta(ruta, formato),
     )

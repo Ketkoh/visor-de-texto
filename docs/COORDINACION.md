@@ -92,7 +92,21 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 | Fija | 20-12 | K-09 licencias (incluye OFL de Atkinson), K-32 informe técnico |
 | Recortado | — | Imágenes y estilos de DOCX, colores de sintaxis, "Extraer todo" |
 
-### Ola 5: ramas listas en cadena (verificadas por el coordinador; falta el PR de Camilo)
+### Ola 6: ramas listas en cadena (verificadas por el coordinador; falta el PR de Camilo)
+Organización: fase A con K-49 y K-50 (núcleo, sin interfaz) en paralelo sobre main 9299d43; luego K-50 se rebasó sobre K-49 y la interfaz salió de K-50. Revisiones con Opus en modo atacante, con sondas compiladas contra las clases.
+
+| Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
+|---|---|---|---|
+| K-49 ZIP navegable (núcleo) | k-49-zip-navegable @ 504c4c6 | 32 (+10 instrumentadas) | R1: CAMBIOS (el índice mostraba "a.txt" y se podía abrir otro contenido: búsqueda por nombre en cabeceras locales) → R2: extracción por offset del directorio central con nombre, método, CRC y tamaño verificados; **APROBADO** tras 8 ataques nuevos sin éxito → R3 (revisada por el coordinador): salto sin tope de 50 MiB, marca UTF-8 en nombres ASCII |
+| K-50 HTML como página (núcleo) | k-50-html-pagina @ 9ebafec (sobre K-49) | 26 (+15 instrumentadas) | R1: CAMBIOS (cierre en API 24-25 por importantForAutofill; CSP anulable con `<head>` en comentario; refresh sin gesto; pruebas que pasaban sin la protección) → R2: CAMBIOS (comentarios abruptos, comilla suelta, desborde de pila) → R3: **APROBADO** tras 22 ataques nuevos |
+| K-ola6 interfaz | k-ola6-interfaz @ 4dca82d + este documento (sobre K-50) | 14 (+15 instrumentadas) | R1: CAMBIOS (**otra app podía hacer mostrar archivos privados de la app con un VIEW file://; el fallo ya existía en main**) → R2: rechazo de todo file:// y de content:// propios, 11 variantes de ataque rechazadas; **APROBADO** |
+
+- Cuenta (corrida del coordinador en copia aparte, 4dca82d): **948 / 11 saltadas / 0 fallos**; compila app y pruebas instrumentadas. Instrumentadas completas: 105 verificadas por el coordinador en la cadena K-49+K-50; 120 / 0 fallos en la interfaz (agente y revisor, por separado).
+- Manifiesto: solo se quitó `<data android:scheme="file"/>`. Sin permisos ni dependencias nuevas.
+- Orden de fusión: k-49-zip-navegable → k-50-html-pagina → k-ola6-interfaz. **Prioridad: la ola 6 corrige un fallo de seguridad presente en main.**
+- Límites y pendientes: frenar con un toque no cubre la vista PDF; la página HTML no aplica el tema oscuro ni las fuentes; en horizontal la vista Página ocupa el 49 % de la pantalla; la búsqueda del explorador filtra solo la carpeta actual; lint tiene 2 errores previos (MainActivity.kt:339, XmlSeguro.kt:110) y la CI no corre lint; MainActivity compara "content" distinguiendo mayúsculas (falso rechazo inofensivo).
+
+### Ola 5: fusionada en main (`9299d43`, PR #45 a #47; contenido idéntico a abd6dc1)
 | Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
 |---|---|---|---|
 | K-47 temas y fuentes | k-47-temas-fuentes @ fbaf560 (sobre main 96fc226) | 15 − 4 de ModoTema eliminadas (+2 instrumentadas) | Sonnet: APROBADO con observaciones (fuente en el editor, muestra leída letra a letra, strings sin uso) → resueltas en la interfaz |
