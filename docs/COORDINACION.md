@@ -92,7 +92,18 @@ Se anula "solo texto" (antes K-13 y K-14 estaban fuera). La app pasa a ser un **
 | Fija | 20-12 | K-09 licencias (incluye OFL de Atkinson), K-32 informe técnico |
 | Recortado | — | Imágenes y estilos de DOCX, colores de sintaxis, "Extraer todo" |
 
-### Ola 6: ramas listas en cadena (verificadas por el coordinador; falta el PR de Camilo)
+### Fija: K-09c y K-32, ramas listas en cadena (20-12; falta el PR de Camilo)
+| Tarjeta | Rama @ commit | Contenido | Verificación |
+|---|---|---|---|
+| K-09c licencias | k-09c-licencias @ 96c8895 (sobre main 5987e77) | Inventario regenerado con Gradle: 134 filas = 131 artefactos + 3 plugins (+1 commonmark). App distribuida: 104 (103 Apache-2.0, 1 BSD-2-Clause). Atkinson: la tabla `name` de los .ttf trae copyright y licencia. El coordinador agregó los textos completos de la OFL y de la AGPL al APK (`assets/licencias/`) | Script del coordinador: las 104 de releaseRuntimeClasspath tienen fila con versión igual y alcance "app"; 0 faltantes |
+| K-32 informe técnico | k-32-informe (sobre K-09c) | docs/K-32-informe-tecnico.md y este documento | Redactado por el coordinador con cifras de este documento y del repo |
+
+- Orden de fusión: k-09c-licencias → k-32-informe.
+- Seguimiento: los 10 .webp de mipmap son de la plantilla inicial (solo se usan en Android 7.0/7.1); no hay pantalla "Acerca de" que muestre las licencias.
+
+### Ola 6: fusionada en main (`5987e77`, PR #48 a #50; contenido idéntico a d8ca68a)
+
+### Ola 6: detalle de ramas (histórico)
 Organización: fase A con K-49 y K-50 (núcleo, sin interfaz) en paralelo sobre main 9299d43; luego K-50 se rebasó sobre K-49 y la interfaz salió de K-50. Revisiones con Opus en modo atacante, con sondas compiladas contra las clases.
 
 | Tarjeta | Rama @ commit | Pruebas nuevas | Revisión (N2) |
