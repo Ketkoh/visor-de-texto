@@ -7,9 +7,9 @@ internal sealed interface TokenHtml {
 
     /**
      * Etiqueta de apertura. [nombre] va en minúsculas. Solo se conservan los atributos
-     * `href` y `alt` (ya decodificados); el resto se descarta.
+     * `href`, `alt` y `src` (ya decodificados); el resto se descarta.
      */
-    class Apertura(val nombre: String, val href: String?, val alt: String?) : TokenHtml
+    class Apertura(val nombre: String, val href: String?, val alt: String?, val src: String? = null) : TokenHtml
 
     /** Etiqueta de cierre, con el nombre en minúsculas. */
     data class Cierre(val nombre: String) : TokenHtml
@@ -114,6 +114,7 @@ internal class TokenizadorHtml(private val s: String) {
         var i = finNombre
         var href: String? = null
         var alt: String? = null
+        var src: String? = null
         var cerrada = false
         while (true) {
             while (i < n && (esEspacio(s[i]) || s[i] == '/')) i++
@@ -129,6 +130,7 @@ internal class TokenizadorHtml(private val s: String) {
             val largo = i - ini
             val esHref = largo == 4 && s.regionMatches(ini, "href", 0, 4, ignoreCase = true)
             val esAlt = largo == 3 && s.regionMatches(ini, "alt", 0, 3, ignoreCase = true)
+            val esSrc = largo == 3 && s.regionMatches(ini, "src", 0, 3, ignoreCase = true)
             while (i < n && esEspacio(s[i])) i++
             if (i < n && s[i] == '=') {
                 i++
@@ -154,12 +156,13 @@ internal class TokenizadorHtml(private val s: String) {
                 }
                 if (esHref) href = EntidadesHtml.decodificar(s.substring(vi, vf))
                 if (esAlt) alt = EntidadesHtml.decodificar(s.substring(vi, vf))
+                if (esSrc) src = EntidadesHtml.decodificar(s.substring(vi, vf))
             }
         }
         pos = i
         if (!cerrada) return null // etiqueta cortada por el fin del texto: se descarta
         if (nombre == "script" || nombre == "style" || nombre == "title") crudo = nombre
-        return TokenHtml.Apertura(nombre, href, alt)
+        return TokenHtml.Apertura(nombre, href, alt, src)
     }
 
     /** Busca `</nombre` (sin distinguir mayúsculas) desde [pos]; devuelve su índice o el fin del texto. */

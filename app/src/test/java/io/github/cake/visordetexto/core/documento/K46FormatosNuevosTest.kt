@@ -117,7 +117,7 @@ class K46FormatosNuevosTest {
 
     @Test fun K46_detectarFormatoZip_genericoEsZip() {
         assertEquals(FormatoDocumento.ZIP, detectar(zip(listOf("a.txt" to "hola", "b/c.txt" to "mundo"))))
-        assertEquals(FormatoDocumento.ZIP, detectar(zip(listOf("mimetype" to "application/epub+zip"))))
+        assertEquals(FormatoDocumento.ZIP, detectar(zip(listOf("mimetype" to "application/x-otro-formato"))))
     }
 
     @Test fun K46_detectarFormatoZip_basuraEsNulo() {

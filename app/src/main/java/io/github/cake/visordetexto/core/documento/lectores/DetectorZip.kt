@@ -7,6 +7,7 @@ import java.util.concurrent.CancellationException
 
 private const val MIME_ODS = "application/vnd.oasis.opendocument.spreadsheet"
 private const val MIME_ODP = "application/vnd.oasis.opendocument.presentation"
+private const val MIME_EPUB = "application/epub+zip"
 
 /**
  * Afina el formato de un ZIP mirando sus entradas. No cierra [entrada].
@@ -14,7 +15,8 @@ private const val MIME_ODP = "application/vnd.oasis.opendocument.presentation"
  * - `word/document.xml` da [FormatoDocumento.DOCX]; `xl/workbook.xml` da [FormatoDocumento.XLSX];
  *   `ppt/presentation.xml` da [FormatoDocumento.PPTX].
  * - La entrada `mimetype` de texto, hoja de cálculo o presentación OpenDocument da
- *   [FormatoDocumento.ODT], [FormatoDocumento.ODS] o [FormatoDocumento.ODP].
+ *   [FormatoDocumento.ODT], [FormatoDocumento.ODS] o [FormatoDocumento.ODP]; si contiene exactamente
+ *   `application/epub+zip` da [FormatoDocumento.EPUB] (K-55).
  * - Un ZIP válido con al menos una entrada, recorrido entero sin ninguna de esas marcas, da
  *   [FormatoDocumento.ZIP].
  *
@@ -36,6 +38,7 @@ fun detectarFormatoZip(entrada: InputStream, limites: Limites): FormatoDocumento
                         MIME_ODT -> FormatoDocumento.ODT
                         MIME_ODS -> FormatoDocumento.ODS
                         MIME_ODP -> FormatoDocumento.ODP
+                        MIME_EPUB -> FormatoDocumento.EPUB
                         else -> null
                     }
                 }

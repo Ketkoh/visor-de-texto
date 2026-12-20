@@ -232,7 +232,7 @@ class SeguridadLectoresTest {
         val otro = ApoyoK14.zip(listOf("a.txt" to "hola".toByteArray()))
         // K-46: un ZIP válido sin marcas da ZIP (antes null).
         assertEquals(FormatoDocumento.ZIP, detectarFormatoZip(flujo(otro), l))
-        val otroMime = ApoyoK14.odt("<text:p>x</text:p>", mimetype = "application/epub+zip")
+        val otroMime = ApoyoK14.odt("<text:p>x</text:p>", mimetype = "application/x-otro-formato")
         assertEquals(FormatoDocumento.ZIP, detectarFormatoZip(flujo(otroMime), l))
         assertNull(detectarFormatoZip(flujo("no zip".toByteArray()), l))
         assertNull(detectarFormatoZip(flujo(ApoyoK14.zip(emptyList())), l))

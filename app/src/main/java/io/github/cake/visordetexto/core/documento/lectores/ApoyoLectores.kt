@@ -46,3 +46,30 @@ internal fun unirParrafos(parrafos: List<List<Tramo>>): List<Tramo> {
 
 /** Alt de una imagen que se completa cuando se lee su descripción. */
 internal class AltImagen(var alt: String? = null)
+
+/**
+ * Resuelve [destino] (relativo a [carpeta], o absoluto desde la raíz si empieza por "/") a una ruta
+ * normalizada dentro de un paquete ZIP. [carpeta] va sin barra final y puede ser vacía (raíz).
+ * Devuelve `null` si la ruta sale de la raíz del paquete o es sospechosa (barra invertida, ":" o
+ * caracteres de control), lo que también descarta destinos con esquema (http:, file:, data:).
+ * K-55: función compartida por los lectores DOCX (carpeta "word") y EPUB.
+ */
+internal fun resolverRutaPaquete(carpeta: String, destino: String): String? {
+    if (destino.isBlank() || destino.any { it == '\\' || it == ':' || it.code < 0x20 }) return null
+    val partes = ArrayList<String>()
+    if (!destino.startsWith("/")) {
+        for (c in carpeta.split('/')) if (c.isNotEmpty()) partes.add(c)
+    }
+    for (p in destino.split('/')) {
+        when (p) {
+            "", "." -> Unit
+            ".." -> {
+                if (partes.isEmpty()) return null
+                partes.removeAt(partes.lastIndex)
+            }
+            else -> partes.add(p)
+        }
+    }
+    if (partes.isEmpty() || partes.contains("..")) return null
+    return partes.joinToString("/")
+}

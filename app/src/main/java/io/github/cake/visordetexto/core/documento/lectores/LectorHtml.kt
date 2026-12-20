@@ -5,6 +5,7 @@ import io.github.cake.visordetexto.core.documento.Bloque
 import io.github.cake.visordetexto.core.documento.BloqueCodigo
 import io.github.cake.visordetexto.core.documento.Celda
 import io.github.cake.visordetexto.core.documento.CodigoAviso
+import io.github.cake.visordetexto.core.documento.DatosImagen
 import io.github.cake.visordetexto.core.documento.Documento
 import io.github.cake.visordetexto.core.documento.ElementoLista
 import io.github.cake.visordetexto.core.documento.Encabezado
@@ -35,14 +36,30 @@ class LectorHtml : LectorDocumento {
     override val formatos: Set<FormatoDocumento> = setOf(FormatoDocumento.HTML)
 
     override fun leer(entrada: InputStream, limites: Limites): ResultadoLectura =
-        protegido { leerInterno(entrada, limites) }
+        protegido { leerInterno(entrada, limites, null) }
 
-    private fun leerInterno(entrada: InputStream, limites: Limites): ResultadoLectura {
+    /**
+     * K-55: como [leer], pero cada `img` que se emite como bloque consulta a [resolutorImagen] con el valor
+     * de su `src` y, si devuelve datos, los incrusta en la [Imagen]. Quien llama decide qué `src` resuelve
+     * (el lector de EPUB solo entrega entradas del propio paquete). Con `null`, que es lo que usa [leer],
+     * los HTML sueltos nunca cargan imágenes.
+     */
+    internal fun leerConImagenes(
+        entrada: InputStream,
+        limites: Limites,
+        resolutorImagen: ((String) -> DatosImagen?)?,
+    ): ResultadoLectura = protegido { leerInterno(entrada, limites, resolutorImagen) }
+
+    private fun leerInterno(
+        entrada: InputStream,
+        limites: Limites,
+        resolutorImagen: ((String) -> DatosImagen?)?,
+    ): ResultadoLectura {
         val texto = when (val r = leerTexto(entrada, limites)) {
             is ResultadoTexto.Fallo -> return r.error
             is ResultadoTexto.Texto -> r.texto
         }
-        val documento = ConstructorHtml(TokenizadorHtml(texto), limites).construir()
+        val documento = ConstructorHtml(TokenizadorHtml(texto), limites, resolutorImagen).construir()
         return ResultadoLectura.Exito(documento)
     }
 }
@@ -201,7 +218,11 @@ private class AcumuladorHtml {
  * encabezado, ítem, lista, tabla, fila y celda); sirven para los cierres implícitos en tiempo
  * constante. Al cerrar un elemento se restauran a su valor anterior.
  */
-private class ConstructorHtml(private val tok: TokenizadorHtml, private val limites: Limites) {
+private class ConstructorHtml(
+    private val tok: TokenizadorHtml,
+    private val limites: Limites,
+    private val resolutorImagen: ((String) -> DatosImagen?)? = null,
+) {
     private companion object {
         const val T = 0 // párrafo o encabezado abierto
         const val I = 1 // ítem de lista
@@ -314,7 +335,7 @@ private class ConstructorHtml(private val tok: TokenizadorHtml, private val limi
             }
             "br" -> if (!(slots[B] >= 0 && slots[C] < 0)) acc.saltoLinea(neg > 0, cur > 0, mono > 0, enlace)
             "hr" -> hr()
-            "img" -> imagen(t.alt)
+            "img" -> imagen(t.alt, t.src)
             "h1", "h2", "h3", "h4", "h5", "h6" -> encabezado(n[1] - '0')
             "p" -> parrafo()
             "ul", "ol" -> lista(n == "ol")
@@ -445,7 +466,7 @@ private class ConstructorHtml(private val tok: TokenizadorHtml, private val limi
         emitir(Separador)
     }
 
-    private fun imagen(alt: String?) {
+    private fun imagen(alt: String?, src: String?) {
         if (slots[B] >= 0 && slots[C] < 0) return
         val a = alt?.let { AcumuladorHtml.colapsar(it) }?.takeIf { it.isNotEmpty() }
         if (!puedeEntrar() || enCelda() || nivelH > 0) {
@@ -453,7 +474,8 @@ private class ConstructorHtml(private val tok: TokenizadorHtml, private val limi
             return
         }
         volcar()
-        emitir(Imagen(a))
+        val datos = if (src != null) resolutorImagen?.invoke(src) else null
+        emitir(Imagen(a, datos))
     }
 
     private fun lista(ordenada: Boolean) {

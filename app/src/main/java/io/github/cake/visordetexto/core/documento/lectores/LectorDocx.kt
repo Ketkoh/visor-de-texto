@@ -230,23 +230,7 @@ private class RelacionImagen(val externa: Boolean, val ruta: String?)
  * Normaliza [destino] (relativo a "word/", o absoluto si empieza por "/") a una ruta del paquete.
  * Devuelve `null` si sale de la raíz del paquete o es sospechosa (barra invertida, ":" o caracteres de control).
  */
-internal fun rutaDentroDelPaquete(destino: String): String? {
-    if (destino.isBlank() || destino.any { it == '\\' || it == ':' || it.code < 0x20 }) return null
-    val partes = ArrayList<String>()
-    if (!destino.startsWith("/")) partes.add("word")
-    for (p in destino.split('/')) {
-        when (p) {
-            "", "." -> Unit
-            ".." -> {
-                if (partes.isEmpty()) return null
-                partes.removeAt(partes.lastIndex)
-            }
-            else -> partes.add(p)
-        }
-    }
-    if (partes.isEmpty() || partes.contains("..")) return null
-    return partes.joinToString("/")
-}
+internal fun rutaDentroDelPaquete(destino: String): String? = resolverRutaPaquete("word", destino)
 
 /** Destinos de hipervínculos y relaciones de imagen por id de relación. */
 private class ManejadorRelaciones : DefaultHandler() {
