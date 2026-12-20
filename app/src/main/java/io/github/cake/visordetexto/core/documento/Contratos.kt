@@ -21,6 +21,10 @@ data class Limites(
     val maxRazonCompresion: Int = 100,
     val maxBloques: Int = 200_000,
     val maxProfundidad: Int = 64,
+    // K-54: topes de las imágenes incrustadas (una que los supera se descarta sin abortar la lectura).
+    val maxBytesImagen: Long = 8L * 1024 * 1024,
+    val maxBytesImagenesTotal: Long = 24L * 1024 * 1024,
+    val maxImagenes: Int = 200,
 )
 
 /** Motivo por el que un lector no pudo producir un documento. */

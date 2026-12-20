@@ -67,11 +67,12 @@ data class Celda(val tramos: List<Tramo>)
 data class BloqueCodigo(val texto: String, val lenguaje: String? = null) : Bloque
 
 /**
- * Marcador de una imagen. No guarda los bytes de la imagen.
+ * Imagen del documento: un marcador y, si el lector la pudo incrustar, sus bytes en [datos] (K-54).
+ * Sin [datos] solo queda el marcador con el texto alternativo.
  *
  * @property textoAlternativo descripción de la imagen, si existe.
  */
-data class Imagen(val textoAlternativo: String?) : Bloque
+data class Imagen(val textoAlternativo: String?, val datos: DatosImagen? = null) : Bloque
 
 /** Línea separadora (regla horizontal). */
 data object Separador : Bloque
